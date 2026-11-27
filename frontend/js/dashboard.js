@@ -73,20 +73,10 @@ async function buscarJSON(
 
     try {
 
-        const token =
-            localStorage.getItem("token");
-
         const headers = {
             Accept:
                 "application/json"
         };
-
-        if (token) {
-
-            headers.Authorization =
-                `Bearer ${token}`;
-
-        }
 
         const resposta =
             await fetch(
@@ -2407,22 +2397,29 @@ window.prepararCurriculo =
 // SAIR
 // ============================================================
 
-function sair() {
+async function sair() {
+
+    try {
+        await fetch("/api/logout", {
+            method: "POST",
+            credentials: "same-origin"
+        });
+    } catch (erro) {
+        console.error("Erro encerrando a sessão:", erro);
+    }
 
     localStorage.removeItem(
         "aluno"
     );
-
 
     sessionStorage.removeItem(
         "aluno"
     );
 
-
     localStorage.removeItem(
         "dadosCurriculo"
     );
-
+    localStorage.removeItem("token");
 
     window.location.href =
         "../login.html";

@@ -61,17 +61,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     /* =========================================================
-       JWT
-    ========================================================= */
-
-    function obterToken() {
-
-        return localStorage.getItem("token");
-
-    }
-
-
-    /* =========================================================
        CURRÍCULO
     ========================================================= */
 
@@ -2021,21 +2010,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
 
-            const token =
-                obterToken();
-
             const headers = {
                 Accept:
                     "application/json"
             };
-
-
-            if (token) {
-
-                headers.Authorization =
-                    `Bearer ${token}`;
-
-            }
 
 
             const resposta =
@@ -2201,23 +2179,6 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
 
             /* =================================================
-               TOKEN JWT
-            ================================================= */
-
-            const token =
-                obterToken();
-
-
-            if (!token) {
-
-                throw new Error(
-                    "Sessão não encontrada. Faça login novamente."
-                );
-
-            }
-
-
-            /* =================================================
                REQUISIÇÃO PARA A IA
             ================================================= */
 
@@ -2234,10 +2195,7 @@ document.addEventListener("DOMContentLoaded", () => {
                                 "application/json",
 
                             "Accept":
-                                "application/json",
-
-                            "Authorization":
-                                `Bearer ${token}`
+                                "application/json"
 
                         },
 

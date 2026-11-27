@@ -1011,10 +1011,9 @@ async function finalizarTeste() {
                     method:
                         "POST",
 
-              headers: {
-    "Content-Type": "application/json",
-    "Authorization": `Bearer ${localStorage.getItem("token")}`
-},
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
 
                     body:
                         JSON.stringify({

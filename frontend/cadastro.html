@@ -119,6 +119,8 @@
                             id="senha"
                             placeholder="Crie uma senha"
                             autocomplete="new-password"
+                            minlength="12"
+                            maxlength="72"
                             required>
 
                     </div>
@@ -404,7 +406,6 @@
 
                 </div>
 
-
                 <div class="buttons">
 
                     <button
@@ -525,6 +526,22 @@
 
                 </div>
 
+                <div class="legal-consent">
+                    <label for="aceitouTermos">
+                        <input
+                            type="checkbox"
+                            id="aceitouTermos"
+                            required
+                        >
+                        <span>
+                            Li e aceito os
+                            <a href="/termos.html" target="_blank" rel="noopener noreferrer">Termos de Uso</a>
+                            e confirmo que li o
+                            <a href="/privacidade.html" target="_blank" rel="noopener noreferrer">Aviso de Privacidade</a>.
+                        </span>
+                    </label>
+                </div>
+
 
                 <div class="buttons">
 
@@ -571,6 +588,7 @@
 
     <script src="js/cadastro.js"></script>
 
+<script src="/js/privacy-consent.js" defer></script>
 </body>
 
 </html>

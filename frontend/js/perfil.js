@@ -147,8 +147,6 @@ async function carregarPerfil() {
         // JWT
         // ====================================================
 
-        const token = localStorage.getItem("token");
-
         const resposta = await fetch(
             `${API_URL}/api/aluno/${alunoId}`,
             {
@@ -157,12 +155,6 @@ async function carregarPerfil() {
                 headers: {
                     Accept: "application/json",
 
-                    ...(token
-                        ? {
-                            Authorization:
-                                `Bearer ${token}`
-                        }
-                        : {})
                 }
             }
         );
@@ -337,8 +329,6 @@ async function carregarResultado(alunoId) {
         // JWT
         // ====================================================
 
-        const token = localStorage.getItem("token");
-
         const resposta = await fetch(
             `${API_URL}/api/teste-vocacional/resultado/${alunoId}`,
             {
@@ -347,12 +337,6 @@ async function carregarResultado(alunoId) {
                 headers: {
                     Accept: "application/json",
 
-                    ...(token
-                        ? {
-                            Authorization:
-                                `Bearer ${token}`
-                        }
-                        : {})
                 }
             }
         );
@@ -931,7 +915,16 @@ function mostrarEstadoSemLogin() {
 // SAIR
 // ============================================================
 
-function sair() {
+async function sair() {
+
+    try {
+        await fetch("/api/logout", {
+            method: "POST",
+            credentials: "same-origin"
+        });
+    } catch (erro) {
+        console.error("Erro encerrando a sessão:", erro);
+    }
 
     localStorage.removeItem("aluno");
     localStorage.removeItem("usuario");

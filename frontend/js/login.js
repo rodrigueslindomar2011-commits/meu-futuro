@@ -43,6 +43,7 @@ async function login() {
                     "Content-Type":
                         "application/json"
                 },
+                credentials: "same-origin",
 
                 body: JSON.stringify({
 
@@ -67,37 +68,17 @@ async function login() {
             return;
         }
 
-        /* =====================================================
-           SALVA O TOKEN JWT
-           ===================================================== */
-
-        if (resultado.token) {
-
-            localStorage.setItem(
-                "token",
-                resultado.token
-            );
-
-        }
-
-        /* =====================================================
-           SALVA OS DADOS DO ALUNO
-           ===================================================== */
-
         if (resultado.aluno) {
-
             localStorage.setItem(
                 "aluno",
-                JSON.stringify(
-                    resultado.aluno
-                )
+                JSON.stringify({
+                    id: resultado.aluno.id,
+                    nome: resultado.aluno.nome
+                })
             );
-
         }
 
-        /* =====================================================
-           REDIRECIONA PARA O DASHBOARD
-           ===================================================== */
+        localStorage.removeItem("token");
 
         window.location.href =
             "aluno/dashboard.html";

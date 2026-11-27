@@ -163,24 +163,6 @@ async function carregarResultados() {
 
 
         /* ====================================================
-           JWT
-        ==================================================== */
-
-        const token = localStorage.getItem("token");
-
-
-        if (!token) {
-
-            console.warn(
-                "Token de autenticação não encontrado."
-            );
-
-            return;
-
-        }
-
-
-        /* ====================================================
            BUSCAR RESULTADO REAL NO BACKEND
         ==================================================== */
 
@@ -191,9 +173,7 @@ async function carregarResultados() {
 
                 headers: {
 
-                    Accept: "application/json",
-
-                    Authorization: `Bearer ${token}`
+                    Accept: "application/json"
 
                 }
             }
@@ -987,7 +967,16 @@ function criarGraficoEvolucao(
    SAIR
 ============================================================ */
 
-function sair() {
+async function sair() {
+
+    try {
+        await fetch("/api/logout", {
+            method: "POST",
+            credentials: "same-origin"
+        });
+    } catch (erro) {
+        console.error("Erro encerrando a sessão:", erro);
+    }
 
     localStorage.removeItem("aluno");
 

@@ -5,6 +5,8 @@
 
 const express = require("express");
 const cors = require("cors");
+const crypto = require("crypto");
+const helmet = require("helmet");
 const path = require("path");
 const sqlite3 = require("sqlite3").verbose();
 const bcrypt = require("bcryptjs");
@@ -12,33 +14,151 @@ const jwt = require("jsonwebtoken");
 
 require("dotenv").config();
 const OpenAI = require("openai");
+const nodemailer = require("nodemailer");
+const { rateLimit } = require("express-rate-limit");
+
 const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET_CONFIGURED =
+    Boolean(JWT_SECRET) &&
+    Buffer.byteLength(JWT_SECRET) >= 32;
+const IS_PRODUCTION =
+    process.env.NODE_ENV === "production" ||
+    Boolean(process.env.RENDER);
+const SESSION_COOKIE = "meu_futuro_session";
+const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+const TERMS_VERSION = "1.0";
+const PRIVACY_VERSION = "1.0";
+const LEGAL_CONTROLLER_NAME =
+    String(process.env.LEGAL_CONTROLLER_NAME || "").trim();
+const PRIVACY_CONTACT_EMAIL =
+    String(process.env.PRIVACY_CONTACT_EMAIL || "").trim();
+const PRIVACY_CONTACT_IS_VALID =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(PRIVACY_CONTACT_EMAIL) &&
+    !isLegalPlaceholder(PRIVACY_CONTACT_EMAIL);
+const PUBLIC_BASE_URL =
+    String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+const AUTH_CONFIGURATION_ERROR =
+    "A autenticação está indisponível. Configure JWT_SECRET nas variáveis de ambiente do servidor.";
+
+function isLegalPlaceholder(value) {
+    return (
+        !value ||
+        /placeholder|preencher|ainda não informado|não definido|todo/i.test(value)
+    );
+}
+
+function isValidProductionBaseUrl(value) {
+    try {
+        return new URL(value).protocol === "https:";
+    } catch {
+        return false;
+    }
+}
+
+const SMTP_PORT = Number(process.env.SMTP_PORT);
+const SMTP_CONFIGURED = Boolean(
+    process.env.SMTP_HOST &&
+    Number.isInteger(SMTP_PORT) &&
+    SMTP_PORT > 0 &&
+    SMTP_PORT <= 65535 &&
+    process.env.SMTP_USER &&
+    process.env.SMTP_PASSWORD &&
+    process.env.SMTP_FROM
+);
+
+const EMAIL_TRANSPORT = SMTP_CONFIGURED
+    ? nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: SMTP_PORT,
+        secure: process.env.SMTP_SECURE === "true",
+        auth: {
+            user: process.env.SMTP_USER,
+            pass: process.env.SMTP_PASSWORD
+        }
+    })
+    : null;
+
+if (!JWT_SECRET_CONFIGURED) {
+    console.error(
+        "JWT_SECRET ausente ou menor que 32 bytes. Login e rotas protegidas estarão indisponíveis."
+    );
+}
+
+if (IS_PRODUCTION) {
+    const requiredConfiguration = {
+        JWT_SECRET: JWT_SECRET_CONFIGURED,
+        PUBLIC_BASE_URL: isValidProductionBaseUrl(PUBLIC_BASE_URL),
+        LEGAL_CONTROLLER_NAME: !isLegalPlaceholder(LEGAL_CONTROLLER_NAME),
+        PRIVACY_CONTACT_EMAIL: PRIVACY_CONTACT_IS_VALID,
+        LEGAL_REVIEW_APPROVED:
+            process.env.LEGAL_REVIEW_APPROVED === "true",
+        DATABASE_PATH:
+            Boolean(process.env.DATABASE_PATH) &&
+            path.isAbsolute(process.env.DATABASE_PATH),
+        SMTP_HOST: Boolean(process.env.SMTP_HOST),
+        SMTP_PORT: SMTP_CONFIGURED,
+        SMTP_USER: Boolean(process.env.SMTP_USER),
+        SMTP_PASSWORD: Boolean(process.env.SMTP_PASSWORD),
+        SMTP_FROM: Boolean(process.env.SMTP_FROM)
+    };
+
+    const missingConfiguration = Object.entries(
+        requiredConfiguration
+    )
+        .filter(([, configured]) => !configured)
+        .map(([name]) => name);
+
+    if (missingConfiguration.length > 0) {
+        throw new Error(
+            `Configuração de produção incompleta: ${missingConfiguration.join(", ")}`
+        );
+    }
+}
+
+function opcoesCookieSessao() {
+    return {
+        httpOnly: true,
+        secure: IS_PRODUCTION,
+        sameSite: "lax",
+        path: "/",
+        maxAge: SESSION_DURATION_MS
+    };
+}
+
+function obterCookie(req, nome) {
+    const cookieEncontrado = (req.headers.cookie || "")
+        .split(";")
+        .map(item => item.trim())
+        .find(item => item.startsWith(`${nome}=`));
+
+    return cookieEncontrado
+        ? cookieEncontrado.slice(nome.length + 1)
+        : "";
+}
 
 function autenticarToken(req, res, next) {
 
-    const cabecalho = req.headers["authorization"];
+    if (!JWT_SECRET_CONFIGURED) {
+        return res.status(503).json({
+            sucesso: false,
+            erro: AUTH_CONFIGURATION_ERROR
+        });
+    }
 
-    if (!cabecalho) {
+    if (req.usuario) {
+        return next();
+    }
 
+    const tokenCookie =
+        obterCookie(req, SESSION_COOKIE);
+    const token = tokenCookie;
+
+    if (!token) {
         return res.status(401).json({
             sucesso: false,
             erro: "Token de autenticação não informado."
         });
-
     }
-
-    const partes = cabecalho.split(" ");
-
-    if (partes.length !== 2 || partes[0] !== "Bearer") {
-
-        return res.status(401).json({
-            sucesso: false,
-            erro: "Formato do token inválido."
-        });
-
-    }
-
-    const token = partes[1];
 
     try {
 
@@ -47,9 +167,49 @@ function autenticarToken(req, res, next) {
             JWT_SECRET
         );
 
-        req.usuario = usuario;
+        if (!Number.isInteger(Number(usuario.id)) || Number(usuario.id) <= 0) {
+            return res.status(401).json({
+                sucesso: false,
+                erro: "Token inválido."
+            });
+        }
 
-        next();
+        db.get(
+            `
+            SELECT versao
+            FROM versoes_autenticacao
+            WHERE aluno_id = ?
+            `,
+            [Number(usuario.id)],
+            (erroVersao, registroVersao) => {
+                if (erroVersao) {
+                    console.error(
+                        "Erro verificando versão da sessão:",
+                        erroVersao.message
+                    );
+
+                    return res.status(500).json({
+                        sucesso: false,
+                        erro: "Não foi possível validar a sessão."
+                    });
+                }
+
+                const versaoAtual =
+                    registroVersao
+                        ? Number(registroVersao.versao)
+                        : 0;
+
+                if (Number(usuario.ver || 0) !== versaoAtual) {
+                    return res.status(401).json({
+                        sucesso: false,
+                        erro: "Sessão encerrada. Entre novamente."
+                    });
+                }
+
+                req.usuario = usuario;
+                next();
+            }
+        );
 
     } catch (erro) {
 
@@ -77,17 +237,258 @@ const PORT = process.env.PORT || 3000;
 const FRONTEND_DIR = path.join(__dirname, "../frontend");
 
 // Banco principal
-const DB_PATH = path.join(__dirname, "database.db");
+const DB_PATH = process.env.DATABASE_PATH
+    ? path.resolve(process.env.DATABASE_PATH)
+    : path.join(__dirname, "database.db");
 
 // ============================================================
 // MIDDLEWARES
 // ============================================================
 
-app.use(cors());
+if (process.env.RENDER) {
+    app.set("trust proxy", 1);
+}
+
+const cspDirectives = {
+    defaultSrc: ["'self'"],
+    scriptSrc: [
+        "'self'",
+        "'unsafe-inline'",
+        "https://cdn.jsdelivr.net",
+        "https://www.googletagmanager.com"
+    ],
+    scriptSrcAttr: ["'unsafe-inline'"],
+    styleSrc: [
+        "'self'",
+        "'unsafe-inline'",
+        "https://fonts.googleapis.com"
+    ],
+    fontSrc: [
+        "'self'",
+        "https://fonts.gstatic.com",
+        "data:"
+    ],
+    imgSrc: [
+        "'self'",
+        "data:",
+        "https://images.unsplash.com"
+    ],
+    connectSrc: [
+        "'self'",
+        "https://www.google-analytics.com",
+        "https://analytics.google.com"
+    ],
+    objectSrc: ["'none'"],
+    baseUri: ["'self'"],
+    formAction: ["'self'"],
+    frameAncestors: ["'none'"]
+};
+
+if (IS_PRODUCTION) {
+    cspDirectives.upgradeInsecureRequests = [];
+}
+
+app.use(helmet({
+    contentSecurityPolicy: {
+        directives: cspDirectives
+    },
+    referrerPolicy: {
+        policy: "no-referrer"
+    }
+}));
+
+const configuredOrigin = PUBLIC_BASE_URL;
+
+app.use(cors({
+    origin(origin, callback) {
+        const isLocalOrigin =
+            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
+                origin || ""
+            );
+
+        if (
+            !origin ||
+            isLocalOrigin ||
+            (configuredOrigin && origin === configuredOrigin)
+        ) {
+            return callback(null, true);
+        }
+
+        return callback(null, false);
+    },
+    credentials: true
+}));
+
+const apiRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+        sucesso: false,
+        erro: "Muitas solicitações. Aguarde alguns minutos e tente novamente."
+    }
+});
+
+app.use("/api", apiRateLimit);
 
 app.use(express.json({ limit: "5mb" }));
 
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
+
+const authRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+        sucesso: false,
+        erro: "Muitas tentativas. Aguarde alguns minutos e tente novamente."
+    }
+});
+
+const publicApiRoutes = new Set([
+    "POST /api/login",
+    "POST /api/logout",
+    "POST /api/cadastro",
+    "POST /api/recuperar-senha",
+    "POST /api/alterar-senha",
+    "GET /api/teste-vocacional/perguntas",
+    "GET /api/possibilidades",
+    "GET /api/ia/status",
+    "GET /api/config/public"
+]);
+
+app.use((req, res, next) => {
+    if (!req.path.startsWith("/api")) {
+        return next();
+    }
+
+    const pathSemBarraFinal =
+        req.path.length > 1
+            ? req.path.replace(/\/+$/, "")
+            : req.path;
+    const chaveRota =
+        `${req.method} ${pathSemBarraFinal}`;
+
+    if (publicApiRoutes.has(chaveRota)) {
+        if (
+            req.method === "POST" &&
+            ["/api/login", "/api/cadastro", "/api/recuperar-senha", "/api/alterar-senha"]
+                .includes(pathSemBarraFinal)
+        ) {
+            return authRateLimit(req, res, next);
+        }
+
+        return next();
+    }
+
+    return autenticarToken(req, res, () => {
+        const alunoIdInformado = req.body?.aluno_id;
+
+        if (
+            alunoIdInformado !== undefined &&
+            Number(alunoIdInformado) !== Number(req.usuario.id)
+        ) {
+            return res.status(403).json({
+                sucesso: false,
+                erro: "Você não tem permissão para acessar dados de outro aluno."
+            });
+        }
+
+        next();
+    });
+});
+
+function validarDonoDoAluno(req, res, next, valorId) {
+    const alunoId = Number(valorId);
+
+    if (!Number.isInteger(alunoId) || alunoId <= 0) {
+        return res.status(400).json({
+            sucesso: false,
+            erro: "Aluno inválido."
+        });
+    }
+
+    if (
+        !req.usuario ||
+        alunoId !== Number(req.usuario.id)
+    ) {
+        return res.status(403).json({
+            sucesso: false,
+            erro: "Você não tem permissão para acessar dados de outro aluno."
+        });
+    }
+
+    next();
+}
+
+app.param("alunoId", validarDonoDoAluno);
+app.param("id", validarDonoDoAluno);
+
+app.get("/api/config/public", (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+        analyticsMeasurementId:
+            process.env.GA_MEASUREMENT_ID || null,
+        controllerName:
+            LEGAL_CONTROLLER_NAME || "DADOS DO RESPONSÁVEL AINDA NÃO INFORMADOS",
+        privacyContact:
+            PRIVACY_CONTACT_EMAIL || "CONTATO DE PRIVACIDADE AINDA NÃO INFORMADO"
+    });
+});
+
+app.post("/api/logout", (req, res) => {
+    const token = obterCookie(req, SESSION_COOKIE);
+
+    function limparCookie() {
+        res.clearCookie(SESSION_COOKIE, opcoesCookieSessao());
+    }
+
+    if (!JWT_SECRET_CONFIGURED || !token) {
+        limparCookie();
+        return res.json({ sucesso: true });
+    }
+
+    let usuario;
+    try {
+        usuario = jwt.verify(token, JWT_SECRET);
+    } catch {
+        limparCookie();
+        return res.json({ sucesso: true });
+    }
+
+    if (!Number.isInteger(Number(usuario.id)) || Number(usuario.id) <= 0) {
+        limparCookie();
+        return res.json({ sucesso: true });
+    }
+
+    db.run(
+        `
+        INSERT INTO versoes_autenticacao (aluno_id, versao)
+        VALUES (?, 1)
+        ON CONFLICT(aluno_id)
+        DO UPDATE SET versao = versao + 1
+        `,
+        [Number(usuario.id)],
+        (erro) => {
+            limparCookie();
+
+            if (erro) {
+                console.error(
+                    "Erro revogando a sessão no logout:",
+                    erro.message
+                );
+                return res.status(500).json({
+                    sucesso: false,
+                    erro: "Não foi possível encerrar a sessão no servidor."
+                });
+            }
+
+            return res.json({ sucesso: true });
+        }
+    );
+});
 
 // ============================================================
 // CONFIGURAÇÃO DA INTELIGÊNCIA ARTIFICIAL
@@ -180,6 +581,77 @@ db.serialize(() => {
 
         }
 
+    });
+
+    db.run(`
+        CREATE TABLE IF NOT EXISTS versoes_autenticacao (
+            aluno_id INTEGER PRIMARY KEY,
+            versao INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (aluno_id)
+                REFERENCES alunos(id)
+                ON DELETE CASCADE
+        )
+    `, (erro) => {
+        if (erro) {
+            console.error(
+                "Erro criando tabela de versões de autenticação:",
+                erro.message
+            );
+        }
+    });
+
+    db.run(`
+        CREATE TABLE IF NOT EXISTS tokens_redefinicao_senha (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            aluno_id INTEGER NOT NULL,
+            token_hash TEXT UNIQUE NOT NULL,
+            expires_at DATETIME NOT NULL,
+            used_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (aluno_id)
+                REFERENCES alunos(id)
+                ON DELETE CASCADE
+        )
+    `, (erro) => {
+        if (erro) {
+            console.error(
+                "Erro criando tabela de redefinição de senha:",
+                erro.message
+            );
+        }
+    });
+
+    db.run(`
+        CREATE TABLE IF NOT EXISTS registros_consentimento (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            aluno_id INTEGER NOT NULL,
+            finalidade TEXT NOT NULL,
+            versao_politica TEXT NOT NULL,
+            aceito_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (aluno_id, finalidade, versao_politica),
+            FOREIGN KEY (aluno_id)
+                REFERENCES alunos(id)
+                ON DELETE CASCADE
+        )
+    `, (erro) => {
+        if (erro) {
+            console.error(
+                "Erro criando tabela de consentimentos:",
+                erro.message
+            );
+        }
+    });
+
+    db.run(`
+        CREATE INDEX IF NOT EXISTS idx_tokens_redefinicao_aluno
+        ON tokens_redefinicao_senha(aluno_id, used_at, expires_at)
+    `, (erro) => {
+        if (erro) {
+            console.error(
+                "Erro criando índice dos tokens de redefinição:",
+                erro.message
+            );
+        }
     });
 
     // --------------------------------------------------------
@@ -983,6 +1455,13 @@ app.use(
 
 app.post("/api/login", (req, res) => {
 
+    if (!JWT_SECRET_CONFIGURED) {
+        return res.status(503).json({
+            sucesso: false,
+            erro: AUTH_CONFIGURATION_ERROR
+        });
+    }
+
     const email = String(req.body.email || "")
         .trim()
         .toLowerCase();
@@ -1003,7 +1482,15 @@ app.post("/api/login", (req, res) => {
             id,
             nome,
             email,
-            senha
+            senha,
+            COALESCE(
+                (
+                    SELECT versao
+                    FROM versoes_autenticacao
+                    WHERE aluno_id = alunos.id
+                ),
+                0
+            ) AS versao
         FROM alunos
         WHERE LOWER(email) = ?
         `,
@@ -1050,7 +1537,8 @@ app.post("/api/login", (req, res) => {
                 const token = jwt.sign(
                     {
                         id: aluno.id,
-                        email: aluno.email
+                        email: aluno.email,
+                        ver: Number(aluno.versao)
                     },
                     JWT_SECRET,
                     {
@@ -1058,11 +1546,15 @@ app.post("/api/login", (req, res) => {
                     }
                 );
 
+                res.cookie(
+                    SESSION_COOKIE,
+                    token,
+                    opcoesCookieSessao()
+                );
+
                 return res.json({
 
                     sucesso: true,
-
-                    token,
 
                     aluno: {
 
@@ -1098,158 +1590,388 @@ app.post("/api/login", (req, res) => {
 // RECUPERAR SENHA
 // ============================================================
 
-app.post("/api/recuperar-senha", (req, res) => {
+const mensagemRecuperacao =
+    "Se o e-mail estiver cadastrado, enviaremos um link para redefinir a senha.";
 
-    const email = String(req.body.email || "")
+app.post("/api/recuperar-senha", async (req, res) => {
+
+    const email = String(req.body?.email || "")
         .trim()
         .toLowerCase();
 
-    if (!email) {
-
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return res.status(400).json({
-            erro: "Informe seu e-mail."
+            erro: "Informe um e-mail válido."
         });
+    }
 
+    if (!EMAIL_TRANSPORT || !process.env.PUBLIC_BASE_URL) {
+        console.error(
+            "Recuperação de senha indisponível: SMTP ou PUBLIC_BASE_URL não configurado."
+        );
+        return res.status(503).json({
+            sucesso: false,
+            erro: "A recuperação de senha está temporariamente indisponível."
+        });
+    }
+
+    try {
+        await EMAIL_TRANSPORT.verify();
+    } catch (erro) {
+        console.error(
+            "SMTP indisponível para recuperação de senha:",
+            erro.message
+        );
+        return res.status(503).json({
+            sucesso: false,
+            erro: "A recuperação de senha está temporariamente indisponível."
+        });
     }
 
     db.get(
-        `
-        SELECT
-            id,
-            nome,
-            email
-        FROM alunos
-        WHERE LOWER(email) = ?
-        `,
+        "SELECT id, email FROM alunos WHERE LOWER(email) = ?",
         [email],
-        (erro) => {
-
+        async (erro, aluno) => {
             if (erro) {
-
                 console.error(
-                    "Erro ao verificar e-mail:",
+                    "Erro verificando solicitação de recuperação:",
                     erro.message
                 );
-
                 return res.status(500).json({
-                    erro: "Erro ao verificar o e-mail."
+                    sucesso: false,
+                    erro: "Não foi possível processar a solicitação."
                 });
-
             }
 
-            return res.json({
+            if (!aluno) {
+                return res.status(202).json({
+                    sucesso: true,
+                    mensagem: mensagemRecuperacao
+                });
+            }
 
-                sucesso: true,
+            const token =
+                crypto.randomBytes(32).toString("hex");
+            const tokenHash =
+                crypto.createHash("sha256")
+                    .update(token)
+                    .digest("hex");
 
-                mensagem:
-                    "Se o e-mail estiver cadastrado, você receberá as instruções para recuperar sua senha."
+            db.run(
+                `
+                UPDATE tokens_redefinicao_senha
+                SET used_at = CURRENT_TIMESTAMP
+                WHERE aluno_id = ? AND used_at IS NULL
+                `,
+                [aluno.id],
+                (erroRevogando) => {
+                    if (erroRevogando) {
+                        console.error(
+                            "Erro invalidando links anteriores:",
+                            erroRevogando.message
+                        );
+                        return res.status(500).json({
+                            sucesso: false,
+                            erro: "Não foi possível processar a solicitação."
+                        });
+                    }
 
-            });
+                    db.run(
+                        `
+                        INSERT INTO tokens_redefinicao_senha
+                            (aluno_id, token_hash, expires_at)
+                        VALUES (?, ?, datetime('now', '+30 minutes'))
+                        `,
+                        [aluno.id, tokenHash],
+                        async (erroToken) => {
+                            if (erroToken) {
+                                console.error(
+                                    "Erro criando token de redefinição:",
+                                    erroToken.message
+                                );
+                                return res.status(500).json({
+                                    sucesso: false,
+                                    erro: "Não foi possível processar a solicitação."
+                                });
+                            }
 
+                            try {
+                                const link = new URL(
+                                    "/nova-senha.html",
+                                    process.env.PUBLIC_BASE_URL
+                                );
+                                link.hash = `token=${token}`;
+
+                                await EMAIL_TRANSPORT.sendMail({
+                                    from: process.env.SMTP_FROM,
+                                    to: aluno.email,
+                                    subject: "Redefinição da senha do Meu Futuro",
+                                    text:
+                                        "Recebemos um pedido para redefinir a senha da sua conta. " +
+                                        `Use este link em até 30 minutos: ${link.toString()}\n\n` +
+                                        "Se você não pediu essa alteração, ignore esta mensagem.",
+                                    html:
+                                        "<p>Recebemos um pedido para redefinir a senha da sua conta.</p>" +
+                                        `<p><a href="${link.toString()}">Criar nova senha</a></p>` +
+                                        "<p>O link expira em 30 minutos. Se você não pediu essa alteração, ignore esta mensagem.</p>"
+                                });
+
+                                return res.status(202).json({
+                                    sucesso: true,
+                                    mensagem: mensagemRecuperacao
+                                });
+                            } catch (erroEmail) {
+                                console.error(
+                                    "Erro enviando link de redefinição:",
+                                    erroEmail.message
+                                );
+                                db.run(
+                                    `
+                                    UPDATE tokens_redefinicao_senha
+                                    SET used_at = CURRENT_TIMESTAMP
+                                    WHERE token_hash = ?
+                                    `,
+                                    [tokenHash],
+                                    (erroRevogacao) => {
+                                        if (erroRevogacao) {
+                                            console.error(
+                                                "Erro invalidando token não enviado:",
+                                                erroRevogacao.message
+                                            );
+                                        }
+                                    }
+                                );
+                                return res.status(503).json({
+                                    sucesso: false,
+                                    erro: "Não foi possível enviar o link. Tente novamente mais tarde."
+                                });
+                            }
+                        }
+                    );
+                }
+            );
         }
     );
 
 });
 
 // ============================================================
-// ALTERAR SENHA
+// ALTERAR SENHA COM TOKEN DE USO ÚNICO
 // ============================================================
 
 app.post("/api/alterar-senha", async (req, res) => {
 
-    const email = String(req.body.email || "")
-        .trim()
-        .toLowerCase();
+    const token = String(req.body?.token || "");
+    const novaSenha = String(req.body?.novaSenha || "");
 
-    const novaSenha = String(
-        req.body.novaSenha || ""
-    );
-
-    if (!email || !novaSenha) {
-
+    if (!/^[a-f0-9]{64}$/i.test(token)) {
         return res.status(400).json({
-            erro:
-                "Informe o e-mail e a nova senha."
+            sucesso: false,
+            erro: "O link de redefinição é inválido ou expirou."
         });
-
     }
 
-    if (novaSenha.length < 6) {
+    const senhaBytes =
+        Buffer.byteLength(novaSenha, "utf8");
 
+    if (senhaBytes < 12 || senhaBytes > 72) {
         return res.status(400).json({
-            erro:
-                "A nova senha deve ter pelo menos 6 caracteres."
+            sucesso: false,
+            erro: "A senha deve ter entre 12 e 72 bytes."
         });
-
     }
+
+    const tokenHash =
+        crypto.createHash("sha256")
+            .update(token)
+            .digest("hex");
 
     try {
-
         const senhaHash =
-            await bcrypt.hash(
-                novaSenha,
-                10
-            );
+            await bcrypt.hash(novaSenha, 12);
 
-        db.run(
+        db.get(
             `
-            UPDATE alunos
-            SET senha = ?
-            WHERE LOWER(email) = ?
+            SELECT aluno_id
+            FROM tokens_redefinicao_senha
+            WHERE token_hash = ?
+                AND used_at IS NULL
+                AND expires_at > CURRENT_TIMESTAMP
             `,
-            [
-                senhaHash,
-                email
-            ],
-            function (erro) {
-
-                if (erro) {
-
+            [tokenHash],
+            (erroToken, registro) => {
+                if (erroToken) {
                     console.error(
-                        "Erro ao alterar senha:",
-                        erro.message
+                        "Erro verificando token de redefinição:",
+                        erroToken.message
                     );
-
                     return res.status(500).json({
-                        erro:
-                            "Não foi possível alterar a senha."
+                        sucesso: false,
+                        erro: "Não foi possível alterar a senha."
                     });
-
                 }
 
-                if (this.changes === 0) {
-
-                    return res.status(404).json({
-                        erro:
-                            "E-mail não encontrado."
+                if (!registro) {
+                    return res.status(400).json({
+                        sucesso: false,
+                        erro: "O link de redefinição é inválido ou expirou."
                     });
-
                 }
 
-                return res.json({
+                db.serialize(() => {
+                    db.run("BEGIN IMMEDIATE", (erroInicio) => {
+                        if (erroInicio) {
+                            console.error(
+                                "Erro iniciando redefinição segura:",
+                                erroInicio.message
+                            );
+                            return res.status(500).json({
+                                sucesso: false,
+                                erro: "Não foi possível alterar a senha."
+                            });
+                        }
 
-                    sucesso: true,
+                        db.run(
+                            `
+                            UPDATE tokens_redefinicao_senha
+                            SET used_at = CURRENT_TIMESTAMP
+                            WHERE token_hash = ?
+                                AND used_at IS NULL
+                                AND expires_at > CURRENT_TIMESTAMP
+                            `,
+                            [tokenHash],
+                            function (erroConsumo) {
+                                if (erroConsumo || this.changes !== 1) {
+                                    return db.run("ROLLBACK", () => {
+                                        if (erroConsumo) {
+                                            console.error(
+                                                "Erro consumindo token de redefinição:",
+                                                erroConsumo.message
+                                            );
+                                        }
+                                        return res.status(
+                                            erroConsumo ? 500 : 400
+                                        ).json({
+                                            sucesso: false,
+                                            erro: erroConsumo
+                                                ? "Não foi possível alterar a senha."
+                                                : "O link de redefinição é inválido ou expirou."
+                                        });
+                                    });
+                                }
 
-                    mensagem:
-                        "Senha alterada com sucesso."
+                                db.run(
+                                    `
+                                    INSERT INTO versoes_autenticacao
+                                        (aluno_id, versao)
+                                    VALUES (?, 1)
+                                    ON CONFLICT(aluno_id)
+                                    DO UPDATE SET versao = versao + 1
+                                    `,
+                                    [registro.aluno_id],
+                                    (erroVersao) => {
+                                        if (erroVersao) {
+                                            return db.run("ROLLBACK", () => {
+                                                console.error(
+                                                    "Erro encerrando sessões anteriores:",
+                                                    erroVersao.message
+                                                );
+                                                return res.status(500).json({
+                                                    sucesso: false,
+                                                    erro: "Não foi possível alterar a senha."
+                                                });
+                                            });
+                                        }
 
+                                        db.run(
+                                            "UPDATE alunos SET senha = ? WHERE id = ?",
+                                            [senhaHash, registro.aluno_id],
+                                            function (erroSenha) {
+                                                if (erroSenha || this.changes !== 1) {
+                                                    return db.run("ROLLBACK", () => {
+                                                        if (erroSenha) {
+                                                            console.error(
+                                                                "Erro gravando a nova senha:",
+                                                                erroSenha.message
+                                                            );
+                                                        }
+                                                        return res.status(
+                                                            erroSenha ? 500 : 400
+                                                        ).json({
+                                                            sucesso: false,
+                                                            erro: erroSenha
+                                                                ? "Não foi possível alterar a senha."
+                                                                : "O link de redefinição é inválido ou expirou."
+                                                        });
+                                                    });
+                                                }
+
+                                                db.run(
+                                                    `
+                                                    UPDATE tokens_redefinicao_senha
+                                                    SET used_at = CURRENT_TIMESTAMP
+                                                    WHERE aluno_id = ?
+                                                        AND used_at IS NULL
+                                                    `,
+                                                    [registro.aluno_id],
+                                                    (erroRevogacao) => {
+                                                        if (erroRevogacao) {
+                                                            return db.run("ROLLBACK", () => {
+                                                                console.error(
+                                                                    "Erro revogando tokens antigos:",
+                                                                    erroRevogacao.message
+                                                                );
+                                                                return res.status(500).json({
+                                                                    sucesso: false,
+                                                                    erro: "Não foi possível alterar a senha."
+                                                                });
+                                                            });
+                                                        }
+
+                                                        db.run("COMMIT", (erroCommit) => {
+                                                            if (erroCommit) {
+                                                                return db.run("ROLLBACK", () => {
+                                                                    console.error(
+                                                                        "Erro confirmando redefinição:",
+                                                                        erroCommit.message
+                                                                    );
+                                                                    return res.status(500).json({
+                                                                        sucesso: false,
+                                                                        erro: "Não foi possível alterar a senha."
+                                                                    });
+                                                                });
+                                                            }
+
+                                                            res.clearCookie(
+                                                                SESSION_COOKIE,
+                                                                opcoesCookieSessao()
+                                                            );
+                                                            return res.json({
+                                                                sucesso: true,
+                                                                mensagem: "Senha alterada. Entre novamente com a nova senha."
+                                                            });
+                                                        });
+                                                    }
+                                                );
+                                            }
+                                        );
+                                    }
+                                );
+                            }
+                        );
+                    });
                 });
-
             }
         );
-
     } catch (erro) {
-
         console.error(
-            "Erro gerando senha:",
+            "Erro gerando o hash da nova senha:",
             erro.message
         );
-
         return res.status(500).json({
-            erro:
-                "Não foi possível alterar a senha."
+            sucesso: false,
+            erro: "Não foi possível alterar a senha."
         });
-
     }
 
 });
@@ -1268,23 +1990,42 @@ app.post("/api/cadastro", async (req, res) => {
         .toLowerCase();
 
     const senha = String(req.body.senha || "");
+    const aceitouTermos =
+        req.body.aceitouTermos === true;
+    const reconheceuPrivacidade =
+        req.body.reconheceuPrivacidade === true;
 
-    if (!nome || !email || !senha) {
+    if (
+        !nome ||
+        nome.length > 120 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        email.length > 254 ||
+        !senha
+    ) {
 
         return res.status(400).json({
             erro:
-                "Preencha todos os campos."
+                "Informe um nome, e-mail válido e senha."
         });
 
     }
 
-    if (senha.length < 6) {
+    if (
+        Buffer.byteLength(senha, "utf8") < 12 ||
+        Buffer.byteLength(senha, "utf8") > 72
+    ) {
 
         return res.status(400).json({
             erro:
-                "A senha deve ter pelo menos 6 caracteres."
+                "A senha deve ter entre 12 e 72 bytes."
         });
 
+    }
+
+    if (!aceitouTermos || !reconheceuPrivacidade) {
+        return res.status(400).json({
+            erro: "Aceite os Termos de Uso e confirme a leitura do Aviso de Privacidade para continuar."
+        });
     }
 
     db.get(
@@ -1324,7 +2065,7 @@ app.post("/api/cadastro", async (req, res) => {
                 const senhaHash =
                     await bcrypt.hash(
                         senha,
-                        10
+                        12
                     );
 
                 db.run(
@@ -1367,21 +2108,58 @@ app.post("/api/cadastro", async (req, res) => {
 
                         }
 
-                        return res.status(201).json({
+                        const alunoId =
+                            this.lastID;
 
-                            sucesso: true,
+                        db.run(
+                            `
+                            INSERT INTO registros_consentimento
+                                (aluno_id, finalidade, versao_politica)
+                            VALUES
+                                (?, 'terms-of-use', ?),
+                                (?, 'privacy-notice-acknowledgement', ?)
+                            `,
+                            [
+                                alunoId,
+                                TERMS_VERSION,
+                                alunoId,
+                                PRIVACY_VERSION
+                            ],
+                            (erroConsentimento) => {
+                                if (erroConsentimento) {
+                                    console.error(
+                                        "Erro registrando aceite de cadastro:",
+                                        erroConsentimento.message
+                                    );
 
-                            aluno: {
+                                    return db.run(
+                                        "DELETE FROM alunos WHERE id = ?",
+                                        [alunoId],
+                                        (erroRemocao) => {
+                                            if (erroRemocao) {
+                                                console.error(
+                                                    "Erro removendo cadastro sem registro de aceite:",
+                                                    erroRemocao.message
+                                                );
+                                            }
+                                            return res.status(500).json({
+                                                sucesso: false,
+                                                erro: "Não foi possível registrar os aceites do cadastro."
+                                            });
+                                        }
+                                    );
+                                }
 
-                                id: this.lastID,
-
-                                nome,
-
-                                email
-
+                                return res.status(201).json({
+                                    sucesso: true,
+                                    aluno: {
+                                        id: alunoId,
+                                        nome,
+                                        email
+                                    }
+                                });
                             }
-
-                        });
+                        );
 
                     }
                 );
@@ -5646,8 +6424,20 @@ app.get("/api/ia/status", (req, res) => {
 
 });
 
+const aiRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+        sucesso: false,
+        erro: "Limite de uso da inteligência artificial atingido. Tente novamente mais tarde."
+    }
+});
+
 app.post(
     "/api/ia/chat",
+    aiRateLimit,
     async (req, res) => {
 
         try {
@@ -5661,7 +6451,7 @@ app.post(
                 return res.status(503).json({
                     sucesso: false,
                     erro:
-                        "A inteligência artificial não está configurada. Verifique a OPENAI_API_KEY no arquivo .env."
+                        "A inteligência artificial não está configurada no servidor."
                 });
 
             }
@@ -6419,6 +7209,45 @@ app.get(
     }
 );
 
+app.use((req, res, next) => {
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+        return res.status(404).json({
+            sucesso: false,
+            erro: "Rota não encontrada."
+        });
+    }
+
+    next();
+});
+
+app.use((erro, req, res, next) => {
+    if (res.headersSent) {
+        return next(erro);
+    }
+
+    const statusInformado =
+        Number(erro.status || erro.statusCode);
+    const status =
+        statusInformado >= 400 && statusInformado < 500
+            ? statusInformado
+            : 500;
+
+    if (status >= 500) {
+        console.error(
+            "Erro não tratado na requisição:",
+            erro.message
+        );
+    }
+
+    return res.status(status).json({
+        sucesso: false,
+        erro: status === 400
+            ? "A requisição contém dados inválidos."
+            : status === 413
+                ? "A requisição excedeu o tamanho permitido."
+                : "Não foi possível processar a requisição."
+    });
+});
 
 // ============================================================
 // SERVIDOR

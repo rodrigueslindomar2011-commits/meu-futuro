@@ -99,10 +99,13 @@ function validarEtapa1() {
     }
 
 
-    if (senha.length < 6) {
+    const senhaBytes =
+        new TextEncoder().encode(senha).length;
+
+    if (senhaBytes < 12 || senhaBytes > 72) {
 
         alert(
-            "A senha precisa ter pelo menos 6 caracteres."
+            "A senha deve ter entre 12 e 72 bytes."
         );
 
         return false;
@@ -219,6 +222,17 @@ async function finalizarCadastro() {
     const objetivo =
         document.getElementById("objetivo").value.trim();
 
+    const aceitouTermos =
+        document.getElementById("aceitouTermos").checked;
+
+    if (!aceitouTermos) {
+        alert(
+            "Leia e aceite os Termos de Uso e confirme a leitura do Aviso de Privacidade."
+        );
+        document.getElementById("aceitouTermos").focus();
+        return;
+    }
+
 
     /* ========================================================
        DADOS QUE SERÃO ENVIADOS PARA O SERVIDOR
@@ -245,15 +259,10 @@ async function finalizarCadastro() {
 
         profissao: profissao,
 
-        objetivo: objetivo
+        objetivo: objetivo,
+        aceitouTermos: true,
+        reconheceuPrivacidade: true
     };
-
-
-    console.log(
-        "Dados enviados para o servidor:",
-        dados
-    );
-
 
     /* ========================================================
        BOTÃO

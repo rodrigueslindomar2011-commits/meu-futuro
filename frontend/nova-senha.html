@@ -69,26 +69,6 @@
 
 
             <!-- =========================================
-                 E-MAIL
-            ========================================== -->
-
-            <div class="input-group">
-
-                <label for="email">
-                    E-mail
-                </label>
-
-                <input
-                    type="email"
-                    id="email"
-                    placeholder="seuemail@email.com"
-                    autocomplete="email"
-                >
-
-            </div>
-
-
-            <!-- =========================================
                  NOVA SENHA
             ========================================== -->
 
@@ -103,6 +83,8 @@
                     id="novaSenha"
                     placeholder="Digite sua nova senha"
                     autocomplete="new-password"
+                    minlength="12"
+                    maxlength="72"
                 >
 
             </div>
@@ -123,6 +105,8 @@
                     id="confirmarSenha"
                     placeholder="Digite a senha novamente"
                     autocomplete="new-password"
+                    minlength="12"
+                    maxlength="72"
                 >
 
             </div>
@@ -135,6 +119,8 @@
             <div
                 id="mensagem"
                 class="mensagem"
+                role="status"
+                aria-live="polite"
                 style="display: none;"
             ></div>
 
@@ -180,45 +166,28 @@
     <script>
 
         // =============================================
-        // CARREGAR E-MAIL SALVO
+        // VALIDAR E REMOVER O TOKEN DA BARRA DE ENDEREÇOS
         // =============================================
 
-        document.addEventListener(
-            "DOMContentLoaded",
-            function() {
+        const tokenRedefinicao =
+            new URLSearchParams(
+                window.location.hash.slice(1)
+            ).get("token");
 
-                const emailSalvo =
-                    sessionStorage.getItem(
-                        "emailRecuperacao"
-                    );
+        if (window.location.hash) {
+            history.replaceState(
+                null,
+                "",
+                window.location.pathname
+            );
+        }
 
-                const emailInput =
-                    document.getElementById("email");
-
-
-                // -----------------------------------------
-                // SE NÃO EXISTIR E-MAIL SALVO
-                // -----------------------------------------
-
-                if (!emailSalvo) {
-
-                    mostrarMensagem(
-                        "Informe primeiro o e-mail para recuperar sua senha."
-                    );
-
-                    return;
-                }
-
-
-                // -----------------------------------------
-                // PREENCHER E-MAIL
-                // -----------------------------------------
-
-                emailInput.value =
-                    emailSalvo;
-
-            }
-        );
+        if (!tokenRedefinicao) {
+            mostrarMensagem(
+                "Este link é inválido ou expirou. Solicite uma nova redefinição."
+            );
+            document.getElementById("btnAlterar").disabled = true;
+        }
 
 
         // =============================================
@@ -226,14 +195,6 @@
         // =============================================
 
         async function alterarSenha() {
-
-            const email =
-                document
-                    .getElementById("email")
-                    .value
-                    .trim()
-                    .toLowerCase();
-
 
             const novaSenha =
                 document
@@ -266,61 +227,30 @@
 
 
             // -----------------------------------------
-            // VALIDAR E-MAIL
+            // VALIDAR TOKEN DE REDEFINIÇÃO
             // -----------------------------------------
 
-            if (!email) {
-
+            if (!tokenRedefinicao) {
                 mostrarMensagem(
-                    "Digite seu e-mail."
+                    "Este link é inválido ou expirou. Solicite uma nova redefinição."
                 );
-
                 return;
             }
-
-
-            if (!email.includes("@")) {
-
-                mostrarMensagem(
-                    "Digite um e-mail válido."
-                );
-
-                return;
-            }
-
 
             // -----------------------------------------
             // VALIDAR NOVA SENHA
             // -----------------------------------------
 
-            if (!novaSenha) {
+            const senhaBytes =
+                new TextEncoder().encode(novaSenha).length;
 
+            if (senhaBytes < 12 || senhaBytes > 72) {
                 mostrarMensagem(
-                    "Digite uma nova senha."
+                    "A senha deve ter entre 12 e 72 bytes."
                 );
-
                 document
                     .getElementById("novaSenha")
                     .focus();
-
-                return;
-            }
-
-
-            // -----------------------------------------
-            // TAMANHO DA SENHA
-            // -----------------------------------------
-
-            if (novaSenha.length < 6) {
-
-                mostrarMensagem(
-                    "A nova senha deve ter pelo menos 6 caracteres."
-                );
-
-                document
-                    .getElementById("novaSenha")
-                    .focus();
-
                 return;
             }
 
@@ -383,9 +313,7 @@
                             },
 
                             body: JSON.stringify({
-
-                                email: email,
-
+                                token: tokenRedefinicao,
                                 novaSenha: novaSenha
 
                             })
@@ -441,14 +369,6 @@
 
 
                 // -----------------------------------------
-                // REMOVER E-MAIL TEMPORÁRIO
-                // -----------------------------------------
-
-                sessionStorage.removeItem(
-                    "emailRecuperacao"
-                );
-
-
                 // -----------------------------------------
                 // DESABILITAR BOTÃO
                 // -----------------------------------------
@@ -545,6 +465,7 @@
 
     </script>
 
+<script src="/js/privacy-consent.js" defer></script>
 </body>
 
 </html>

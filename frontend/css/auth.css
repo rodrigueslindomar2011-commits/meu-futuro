@@ -199,8 +199,50 @@ body {
 .step-label {
 
     color: #27a866;
-
     font-weight: bold;
+}
+
+.legal-consent {
+    margin: 24px 0;
+    color: #25352d;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.legal-consent label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.legal-consent input {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    flex: 0 0 auto;
+}
+
+.legal-consent a {
+    color: #155d38;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+    outline: 3px solid #9a5b00;
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 
     font-size: 12px;
 

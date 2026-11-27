@@ -91,6 +91,8 @@
             <div
                 id="mensagem"
                 class="mensagem"
+                role="status"
+                aria-live="polite"
                 style="display: none;"
             ></div>
 
@@ -206,7 +208,7 @@
             // -----------------------------------------
 
             botao.disabled = true;
-            botao.textContent = "Verificando...";
+            botao.textContent = "Solicitando link...";
 
 
             try {
@@ -252,21 +254,13 @@
 
 
                 // -----------------------------------------
-                // SALVAR E-MAIL TEMPORARIAMENTE
-                // -----------------------------------------
-
-                sessionStorage.setItem(
-                    "emailRecuperacao",
-                    email
+                mostrarMensagem(
+                    dados.mensagem ||
+                    "Se o e-mail estiver cadastrado, enviaremos um link para redefinir a senha."
                 );
 
-
-                // -----------------------------------------
-                // IR PARA NOVA SENHA
-                // -----------------------------------------
-
-                window.location.href =
-                    "nova-senha.html";
+                botao.disabled = false;
+                botao.textContent = "Solicitar outro link";
 
 
             } catch (erro) {
@@ -281,7 +275,7 @@
                 );
 
                 botao.disabled = false;
-                botao.textContent = "Continuar";
+                botao.textContent = "Tentar novamente";
             }
 
         }
@@ -323,6 +317,7 @@
 
     </script>
 
+<script src="/js/privacy-consent.js" defer></script>
 </body>
 
 </html>
