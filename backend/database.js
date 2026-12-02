@@ -1,5 +1,4 @@
 const { AsyncLocalStorage } = require("node:async_hooks");
-const sqlite3 = require("sqlite3").verbose();
 const { Pool } = require("pg");
 
 const AUTO_ID_TABLES = new Set([
@@ -420,8 +419,8 @@ class PostgresDatabase {
         );
     }
 }
-
 function createSqliteDatabase(databasePath) {
+    const sqlite3 = require("sqlite3").verbose();
     const database = new sqlite3.Database(databasePath);
     database.configure("busyTimeout", 10000);
     database.provider = "sqlite";
