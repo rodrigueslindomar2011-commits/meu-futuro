@@ -452,7 +452,7 @@ function salvarSimulacao() {
     };
 
 
-    localStorage.setItem(
+    window.meuFuturoStorage.setItem(
         "meuFuturoCustos",
         JSON.stringify(dados)
     );
@@ -466,7 +466,7 @@ function salvarSimulacao() {
 function carregarSimulacao() {
 
     const dadosSalvos =
-        localStorage.getItem("meuFuturoCustos");
+        window.meuFuturoStorage.getItem("meuFuturoCustos");
 
 
     if (!dadosSalvos) {

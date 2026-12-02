@@ -29,7 +29,7 @@ function obterAlunoLocal() {
 
     for (const chave of possiveisChaves) {
 
-        const valor = localStorage.getItem(chave);
+        const valor = window.meuFuturoStorage.getItem(chave);
 
         if (!valor) {
             continue;
@@ -86,7 +86,7 @@ function obterAlunoId() {
 
     for (const chave of possiveisIds) {
 
-        const valor = localStorage.getItem(chave);
+        const valor = window.meuFuturoStorage.getItem(chave);
 
         if (!valor) {
             continue;
@@ -926,16 +926,7 @@ async function sair() {
         console.error("Erro encerrando a sessão:", erro);
     }
 
-    localStorage.removeItem("aluno");
-    localStorage.removeItem("usuario");
-    localStorage.removeItem("usuarioLogado");
-    localStorage.removeItem("alunoLogado");
-    localStorage.removeItem("meuFuturoAluno");
-
-    localStorage.removeItem("aluno_id");
-    localStorage.removeItem("alunoId");
-    localStorage.removeItem("usuario_id");
-    localStorage.removeItem("usuarioId");
+    window.meuFuturoStorage.clearIdentity();
 
     // ========================================================
     // REMOVER JWT

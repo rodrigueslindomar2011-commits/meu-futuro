@@ -5,10 +5,7 @@
    Esta página utiliza o resultado salvo pelo
    questionarios.js em:
 
-   sessionStorage:
-       resultadoTeste
-
-   localStorage:
+   account-scoped browser storage:
        resultadoTeste
 ========================================================= */
 
@@ -1003,7 +1000,7 @@ function carregarResultado() {
     try {
 
         const session =
-            sessionStorage.getItem(
+            window.meuFuturoStorage.getSessionItem(
                 "resultadoTeste"
             );
 
@@ -1035,7 +1032,7 @@ function carregarResultado() {
     try {
 
         const local =
-            localStorage.getItem(
+            window.meuFuturoStorage.getItem(
                 "resultadoTeste"
             );
 

@@ -4,47 +4,118 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
-    <title>Política de Privacidade | Meu Futuro</title>
+    <title>Aviso de Privacidade | Meu Futuro</title>
     <link rel="stylesheet" href="/css/auth.css">
-    <style>
-        .legal-content { max-width: 900px; margin: 3rem auto; padding: 2rem; background: #fff; border-radius: 1rem; line-height: 1.7; }
-        .legal-content h1, .legal-content h2 { margin: 1.25rem 0 0.5rem; }
-        .legal-content p, .legal-content li { margin-bottom: 0.75rem; }
-        .legal-draft { padding: 1rem; border: 2px solid #9a3412; background: #fff7ed; color: #7c2d12; }
-    </style>
 </head>
 <body>
 <main class="legal-content" id="main-content">
-    <p class="legal-draft"><strong>Documento provisório:</strong> responsável e contato de privacidade ainda precisam ser informados e o texto precisa de revisão jurídica antes da publicação. O servidor está configurado para impedir produção enquanto esses dados não forem preenchidos.</p>
-    <h1>Política de Privacidade</h1>
-    <p>Versão 1.0 — atualizada em 27 de novembro de 2026.</p>
-    <p>O Meu Futuro trata dados para oferecer recursos de projeto de vida, questionários, perfil, planejamento e currículo. O controlador é <strong data-legal-controller>DADOS DO RESPONSÁVEL AINDA NÃO INFORMADOS</strong>. Para dúvidas ou solicitações sobre dados pessoais, contate <a data-privacy-contact href="/privacidade.html">CONTATO DE PRIVACIDADE AINDA NÃO INFORMADO</a>.</p>
+    <p class="legal-draft"><strong>Aviso provisório — não publicar em produção:</strong> o responsável pelo tratamento, o contato de privacidade e a revisão jurídica ainda não foram informados. O servidor mantém o bloqueio de produção enquanto a configuração legal obrigatória estiver incompleta. Este texto descreve o funcionamento técnico observado e não substitui a revisão jurídica.</p>
+    <h1>Aviso de Privacidade</h1>
+    <p>Este aviso explica como o Meu Futuro trata dados ao oferecer cadastro, autenticação, perfil, questionários vocacionais, planejamento, busca de oportunidades, currículo e recursos de inteligência artificial.</p>
+    <p><strong>Responsável:</strong> <span data-legal-controller>DADOS DO RESPONSÁVEL AINDA NÃO INFORMADOS</span>.<br>
+    <strong>Contato de privacidade:</strong> <a data-privacy-contact href="/privacidade.html">CONTATO DE PRIVACIDADE AINDA NÃO INFORMADO</a>.</p>
 
-    <h2>Dados tratados e finalidades</h2>
+    <h2>Dados e finalidades</h2>
     <ul>
-        <li>Cadastro e autenticação: nome, e-mail e senha armazenada como hash.</li>
-        <li>Uso dos recursos: respostas a questionários, resultados, informações de perfil e conteúdo de currículo que você decidir fornecer.</li>
-        <li>Preferências locais: escolhas de cookies e alguns dados de planejamento podem ficar armazenados no navegador deste dispositivo.</li>
-        <li>Suporte e segurança: registros técnicos necessários para proteger o serviço, diagnosticar falhas e prevenir abuso.</li>
+        <li><strong>Conta:</strong> nome, e-mail, senha protegida por hash e data de criação, para cadastro, autenticação e segurança.</li>
+        <li><strong>Perfil:</strong> data de nascimento, ano escolar, matérias, atividades, interesses, profissão desejada e objetivo, quando fornecidos no cadastro.</li>
+        <li><strong>Recursos:</strong> respostas e resultados vocacionais e conteúdo do currículo. O currículo pode ser salvo no banco de dados do serviço.</li>
+        <li><strong>Dados locais:</strong> metas, planejamento, custos, favoritos, preferências do currículo, resultados temporários e rascunhos podem ficar no armazenamento do navegador. Os dados locais são separados por identificador de conta neste navegador, mas não são criptografados pelo aplicativo nem sincronizados automaticamente entre dispositivos. Dados legados sem conta só são associados após confirmação explícita; se você recusar, permanecem sem associação e não aparecem para contas neste navegador.</li>
+        <li><strong>Consentimentos:</strong> o servidor registra a aceitação de Termos de Uso e do aviso de privacidade no cadastro. A escolha de cookies/preferências é guardada localmente no navegador e não é enviada ao servidor.</li>
     </ul>
 
-    <h2>Bases legais</h2>
-    <p>O controlador deve documentar a base legal adequada para cada finalidade antes da publicação. O aceite dos Termos de Uso não substitui consentimento específico quando ele for exigido. Analytics é opcional e só será iniciado após autorização expressa nas preferências de cookies.</p>
+    <h2>Onde os dados ficam</h2>
+    <p>Na configuração atual, os dados de conta do backend são armazenados em SQLite no arquivo indicado por <code>DATABASE_PATH</code>. PostgreSQL/Neon não está integrado às rotas atuais. Dados locais do navegador permanecem no perfil do navegador em que foram criados.</p>
+    <p>A autenticação usa o cookie <code>meu_futuro_session</code>, marcado como HttpOnly e SameSite=Lax, com validade de até sete dias e atributo Secure em produção. O JavaScript da página não lê esse cookie.</p>
 
-    <h2>Inteligência artificial e operadores</h2>
-    <p>Quando o recurso de IA for utilizado, o conteúdo enviado ao chat é processado pelo provedor configurado no servidor (OpenRouter). Não envie informações sensíveis que não sejam necessárias. O controlador deve confirmar os operadores, locais de processamento, transferências internacionais e prazos aplicáveis antes de ativar esse recurso em produção.</p>
-    <p>Se configurado e autorizado, o Google Analytics 4 recebe dados de navegação para medição de audiência. Sem autorização, o script de analytics não é carregado.</p>
+    <h2>Inteligência artificial e serviços externos</h2>
+    <p>Quando você usa o chat de IA, a mensagem e trechos de histórico ou currículo necessários à resposta podem ser enviados pelo backend ao provedor configurado via OpenRouter. O sistema limita o tamanho e os campos enviados e tenta remover e-mails, telefones e URLs reconhecíveis; essa filtragem não identifica todo dado pessoal. Evite inserir informações sensíveis ou que não sejam necessárias. Os prazos, locais de processamento e práticas de retenção do provedor precisam ser confirmados pelo responsável antes de qualquer uso em produção.</p>
+    <p>Google Analytics 4 só é carregado se estiver configurado e se você autorizar a categoria de análise. O projeto também pode solicitar recursos estáticos a terceiros, como fontes, bibliotecas e imagens; essas solicitações podem expor dados técnicos de conexão a esses serviços.</p>
 
-    <h2>Retenção, segurança e direitos</h2>
-    <p>Os dados de conta são mantidos enquanto necessários para prestar o serviço e cumprir obrigações aplicáveis. Solicitações de acesso, correção, informação ou eliminação podem ser enviadas ao contato acima. O controlador deve estabelecer e publicar prazos de retenção e um processo de atendimento antes da publicação.</p>
-    <p>São aplicados controles técnicos como autenticação, autorização por conta, proteção de sessão e armazenamento de senha com hash. Nenhuma transmissão ou armazenamento pode ser garantido como absolutamente seguro.</p>
+    <h2>Armazenamento, retenção e segurança</h2>
+    <p>Não há prazo automatizado de retenção definido para todos os dados. Os dados do backend permanecem até que sejam excluídos ou que o responsável estabeleça outra política. Excluir a conta remove os registros ativos associados no banco de dados; não garante a eliminação de cópias em backups, registros externos ou dados já enviados a terceiros. O responsável ainda precisa definir e divulgar prazos para esses casos.</p>
+    <p>O projeto usa senha com hash, autenticação por sessão e verificação de acesso às rotas privadas. Dados guardados no navegador não são protegidos por criptografia do aplicativo. Em dispositivo ou perfil de navegador compartilhado, outras pessoas podem acessar dados locais enquanto a sessão do navegador estiver disponível; encerre a sessão e remova dados locais em dispositivos compartilhados.</p>
+
+    <h2>Seus direitos e ferramentas disponíveis</h2>
+    <p>Você pode solicitar confirmação e acesso, correção, informação sobre compartilhamento, portabilidade quando aplicável, anonimização/bloqueio/eliminação nos termos da lei e revogação de consentimentos opcionais. Abaixo, usuários autenticados podem baixar os dados disponíveis na conta, corrigir os dados cadastrais do perfil e excluir a conta. A exportação também inclui os dados locais encontrados neste navegador. Dados de outros dispositivos, backups e serviços externos não são apagados por estas ferramentas.</p>
+    <p>O contato de privacidade ainda não foi configurado; solicitações fora das ferramentas de autoatendimento e os prazos de atendimento precisam ser definidos pelo responsável antes da produção.</p>
+    <section class="privacy-rights-panel" aria-labelledby="privacy-rights-title">
+        <h2 id="privacy-rights-title">Acessar ou excluir seus dados</h2>
+        <p><a href="/login.html">Entre na sua conta</a> antes de usar estas ferramentas. A exclusão requer sua senha e não pode ser desfeita.</p>
+        <p id="privacy-rights-status" class="privacy-rights-status" role="status" aria-live="polite"></p>
+        <button type="button" id="privacy-export">Baixar meus dados</button>
+        <form id="privacy-delete-form">
+            <label for="privacy-delete-password">Senha atual
+                <input id="privacy-delete-password" name="senha" type="password" autocomplete="current-password" required>
+            </label>
+            <label for="privacy-delete-confirmation">Digite EXCLUIR para confirmar
+                <input id="privacy-delete-confirmation" name="confirmacao" type="text" autocomplete="off" required>
+            </label>
+            <button type="submit">Excluir minha conta e os dados ativos</button>
+        </form>
+    </section>
+    <section class="privacy-rights-panel" aria-labelledby="privacy-profile-title">
+        <h2 id="privacy-profile-title">Corrigir dados do perfil</h2>
+        <p>As alterações são salvas na conta autenticada. Em listas, informe um item por linha.</p>
+        <p id="privacy-profile-status" class="privacy-rights-status" role="status" aria-live="polite"></p>
+        <form id="privacy-profile-form">
+            <label for="privacy-profile-name">Nome
+                <input id="privacy-profile-name" name="nome" type="text" maxlength="120" autocomplete="name" required>
+            </label>
+            <label for="privacy-profile-email">E-mail
+                <input id="privacy-profile-email" name="email" type="email" maxlength="254" autocomplete="email" required>
+            </label>
+            <label for="privacy-profile-birthdate">Data de nascimento
+                <input id="privacy-profile-birthdate" name="dataNascimento" type="date">
+            </label>
+            <label for="privacy-profile-school">Ano escolar
+                <select id="privacy-profile-school" name="anoEscolar">
+                    <option value="">Não informado</option>
+                    <option value="6">6º ano</option>
+                    <option value="7">7º ano</option>
+                    <option value="8">8º ano</option>
+                    <option value="9">9º ano</option>
+                    <option value="1EM">1º ano do Ensino Médio</option>
+                    <option value="2EM">2º ano do Ensino Médio</option>
+                    <option value="3EM">3º ano do Ensino Médio</option>
+                </select>
+            </label>
+            <label for="privacy-profile-subjects">Matérias (uma por linha)
+                <textarea id="privacy-profile-subjects" name="materias" rows="3"></textarea>
+            </label>
+            <label for="privacy-profile-activities">Atividades (uma por linha)
+                <textarea id="privacy-profile-activities" name="atividades" rows="3"></textarea>
+            </label>
+            <label for="privacy-profile-area">Área de interesse
+                <select id="privacy-profile-area" name="areaInteresse">
+                    <option value="">Não informado</option>
+                    <option value="tecnologia">Tecnologia</option>
+                    <option value="engenharia">Engenharia</option>
+                    <option value="saude">Saúde</option>
+                    <option value="educacao">Educação</option>
+                    <option value="negocios">Negócios</option>
+                    <option value="direito">Direito</option>
+                    <option value="artes">Artes</option>
+                    <option value="ciencias">Ciências</option>
+                </select>
+            </label>
+            <label for="privacy-profile-profession">Profissão desejada
+                <input id="privacy-profile-profession" name="profissao" type="text" maxlength="500">
+            </label>
+            <label for="privacy-profile-goal">Objetivo
+                <textarea id="privacy-profile-goal" name="objetivo" rows="4" maxlength="1000"></textarea>
+            </label>
+            <button type="submit">Salvar correções</button>
+        </form>
+    </section>
 
     <h2>Estudantes menores de idade</h2>
-    <p>O serviço é destinado a estudantes e pode ser acessado por menores. O controlador ainda precisa definir e validar juridicamente o fluxo de informação e autorização adequado para crianças e adolescentes, incluindo os responsáveis legais quando aplicável. Este documento provisório não declara que esse requisito já foi atendido.</p>
+    <p>A plataforma é voltada a estudantes e pode ser utilizada por menores de idade. O responsável ainda precisa definir e validar juridicamente as informações, salvaguardas e eventual participação de responsáveis legais aplicáveis. Este aviso provisório não declara que esse fluxo esteja implementado ou aprovado.</p>
 
-    <h2>Alterações e contato</h2>
-    <p>Alterações relevantes serão publicadas nesta página. Para exercer direitos ou fazer uma reclamação, use <a data-privacy-contact href="/privacidade.html">CONTATO DE PRIVACIDADE AINDA NÃO INFORMADO</a>.</p>
+    <h2>Alterações</h2>
+    <p>Este aviso deve ser revisado quando os tratamentos mudarem e antes da publicação em produção. A identidade e o contato do responsável precisam ser configurados antes de remover o aviso provisório.</p>
 </main>
 <script src="/js/privacy-consent.js" defer></script>
+<script src="/js/privacy-rights.js" defer></script>
 </body>
 </html>

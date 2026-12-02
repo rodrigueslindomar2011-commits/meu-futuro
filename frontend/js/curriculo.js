@@ -8,7 +8,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const API_IA_STATUS = "/api/ia/status";
 
     let modeloAtual =
-        localStorage.getItem("meu_futuro_modelo_curriculo") ||
+        window.meuFuturoStorage.getItem("meu_futuro_modelo_curriculo") ||
         "estudante";
 
     let zoomAtual = 1;
@@ -69,7 +69,7 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
 
             const salvo =
-                localStorage.getItem(
+                window.meuFuturoStorage.getItem(
                     "meu_futuro_curriculo"
                 );
 
@@ -127,7 +127,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
 
-            localStorage.setItem(
+            window.meuFuturoStorage.setItem(
                 "meu_futuro_curriculo",
                 JSON.stringify(curriculo)
             );
@@ -148,12 +148,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
 
-            localStorage.setItem(
+            window.meuFuturoStorage.setItem(
                 "meu_futuro_curriculo",
                 JSON.stringify(curriculo)
             );
 
-            localStorage.setItem(
+            window.meuFuturoStorage.setItem(
                 "meu_futuro_modelo_curriculo",
                 modeloAtual
             );
@@ -265,7 +265,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             botao.dataset.model ||
                             "estudante";
 
-                        localStorage.setItem(
+                        window.meuFuturoStorage.setItem(
                             "meu_futuro_modelo_curriculo",
                             modeloAtual
                         );
@@ -403,7 +403,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         ? "dark"
                         : "light";
 
-                localStorage.setItem(
+                window.meuFuturoStorage.setItem(
                     "meu_futuro_tema_curriculo",
                     tema
                 );
@@ -422,7 +422,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function aplicarConfiguracoesSalvas() {
 
         const tema =
-            localStorage.getItem(
+            window.meuFuturoStorage.getItem(
                 "meu_futuro_tema_curriculo"
             );
 
@@ -2319,7 +2319,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 );
 
 
-            localStorage.setItem(
+            window.meuFuturoStorage.setItem(
                 "meu_futuro_ia_curriculo",
                 JSON.stringify(
                     historicoIA
@@ -2408,7 +2408,7 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
 
             const salvo =
-                localStorage.getItem(
+                window.meuFuturoStorage.getItem(
                     "meu_futuro_ia_curriculo"
                 );
 

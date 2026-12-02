@@ -913,7 +913,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // =========================================================
 
     let cidadeAtual =
-        localStorage.getItem(STORAGE_CIDADE) ||
+        window.meuFuturoStorage.getItem(STORAGE_CIDADE) ||
         "Goiânia, GO";
 
     let favoritos = [];
@@ -921,7 +921,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
 
         favoritos = JSON.parse(
-            localStorage.getItem(STORAGE_FAVORITOS) || "[]"
+            window.meuFuturoStorage.getItem(STORAGE_FAVORITOS) || "[]"
         );
 
         if (!Array.isArray(favoritos)) {
@@ -980,7 +980,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function selecionarMoradiaParaCustos(moradia) {
 
-        localStorage.setItem(
+        window.meuFuturoStorage.setItem(
             STORAGE_MORADIA,
             JSON.stringify(moradia)
         );
@@ -1006,7 +1006,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             cidadeAtual = "Goiânia, GO";
 
-            localStorage.setItem(
+            window.meuFuturoStorage.setItem(
                 STORAGE_CIDADE,
                 cidadeAtual
             );
@@ -1071,7 +1071,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         cidadeAtual =
                             cidade;
 
-                        localStorage.setItem(
+                        window.meuFuturoStorage.setItem(
                             STORAGE_CIDADE,
                             cidadeAtual
                         );
@@ -1661,7 +1661,7 @@ document.addEventListener("DOMContentLoaded", () => {
         totalFavoritos.textContent =
             favoritos.length;
 
-        localStorage.setItem(
+        window.meuFuturoStorage.setItem(
             STORAGE_FAVORITOS,
             JSON.stringify(
                 favoritos

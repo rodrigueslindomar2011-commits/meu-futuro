@@ -15,7 +15,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const progressoGeral = document.getElementById("progressoGeral");
     const barraProgresso = document.getElementById("barraProgresso");
 
-    let metas = JSON.parse(localStorage.getItem("meuFuturoMetas")) || [];
+    let metas = [];
+
+    try {
+        const metasSalvas = JSON.parse(
+            window.meuFuturoStorage.getItem("meuFuturoMetas") || "[]"
+        );
+        metas = Array.isArray(metasSalvas) ? metasSalvas : [];
+    } catch (erro) {
+        console.error("Não foi possível carregar as metas salvas:", erro);
+    }
 
     /* =====================================================
        FORMATAR MOEDA
@@ -37,7 +46,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function salvarMetas() {
 
-        localStorage.setItem(
+        window.meuFuturoStorage.setItem(
             "meuFuturoMetas",
             JSON.stringify(metas)
         );
@@ -83,6 +92,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
         metas.forEach(meta => {
+            if (!meta || typeof meta !== "object") {
+                return;
+            }
+
+            const id = Number(meta.id);
+
+            if (!Number.isSafeInteger(id) || id <= 0) {
+                return;
+            }
 
             const percentual = Math.min(
                 Math.max(Number(meta.progresso) || 0, 0),
@@ -111,7 +129,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             artigo.className = "meta-card";
 
-            artigo.dataset.id = meta.id;
+            artigo.dataset.id = id;
 
 
             artigo.innerHTML = `
@@ -130,7 +148,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         type="button"
                         class="btn-excluir-meta"
                         data-acao="excluir"
-                        data-id="${meta.id}"
+                        data-id="${id}"
                         title="Excluir meta"
                     >
                         🗑️
@@ -160,7 +178,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         </span>
 
                         <strong>
-                            ${meta.prazo || "Sem prazo"}
+                            ${escaparHTML(meta.prazo || "Sem prazo")}
                         </strong>
 
                     </div>
@@ -214,7 +232,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         type="button"
                         class="btn-progresso"
                         data-acao="diminuir"
-                        data-id="${meta.id}"
+                        data-id="${id}"
                     >
                         −
                     </button>
@@ -224,7 +242,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         type="button"
                         class="btn-progresso"
                         data-acao="aumentar"
-                        data-id="${meta.id}"
+                        data-id="${id}"
                     >
                         +
                     </button>
@@ -234,7 +252,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         type="button"
                         class="btn-concluir"
                         data-acao="concluir"
-                        data-id="${meta.id}"
+                        data-id="${id}"
                     >
                         ${
                             percentual >= 100

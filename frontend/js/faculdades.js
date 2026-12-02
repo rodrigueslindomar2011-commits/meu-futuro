@@ -21,8 +21,8 @@ function carregarAluno() {
 
     let aluno = null;
 
-    const local = localStorage.getItem("aluno");
-    const session = sessionStorage.getItem("aluno");
+    const local = window.meuFuturoStorage.getItem("aluno");
+    const session = window.meuFuturoStorage.getSessionItem("aluno");
 
     try {
 

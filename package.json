@@ -1,18 +1,22 @@
 {
-  "name": "meu-projeto",
+  "name": "meu-futuro",
   "version": "1.0.0",
   "description": "Plataforma Meu Futuro",
   "main": "backend/server.js",
   "scripts": {
     "start": "node backend/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "db:migrate:staging": "node backend/migrate-sqlite-to-postgres.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "engines": {
-    "node": ">=20.17.0"
+    "node": ">=22.9.0"
+  },
+  "overrides": {
+    "tar": "8.0.2"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

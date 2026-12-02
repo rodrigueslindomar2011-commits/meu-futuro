@@ -69,7 +69,7 @@ async function login() {
         }
 
         if (resultado.aluno) {
-            localStorage.setItem(
+            window.meuFuturoStorage.setItem(
                 "aluno",
                 JSON.stringify({
                     id: resultado.aluno.id,
@@ -95,6 +95,14 @@ async function login() {
             "Verifique se o servidor está funcionando."
         );
 
+    }
+
+    const loginForm = document.getElementById("loginForm");
+    if (loginForm) {
+        loginForm.addEventListener("submit", event => {
+            event.preventDefault();
+            login();
+        });
     }
 
 }

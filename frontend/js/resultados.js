@@ -76,9 +76,9 @@ function carregarAluno() {
 
     let aluno = null;
 
-    const alunoLocal = localStorage.getItem("aluno");
+    const alunoLocal = window.meuFuturoStorage.getItem("aluno");
 
-    const alunoSession = sessionStorage.getItem("aluno");
+    const alunoSession = window.meuFuturoStorage.getSessionItem("aluno");
 
 
     try {
@@ -362,7 +362,7 @@ async function carregarResultados() {
 function obterAlunoId() {
 
     const alunoLocal =
-        localStorage.getItem("aluno");
+        window.meuFuturoStorage.getItem("aluno");
 
 
     if (alunoLocal) {
@@ -392,7 +392,7 @@ function obterAlunoId() {
 
 
     const alunoSession =
-        sessionStorage.getItem("aluno");
+        window.meuFuturoStorage.getSessionItem("aluno");
 
 
     if (alunoSession) {
@@ -437,7 +437,7 @@ function obterAlunoId() {
     for (const chave of chaves) {
 
         const valor =
-            localStorage.getItem(chave);
+            window.meuFuturoStorage.getItem(chave);
 
 
         if (valor) {
@@ -978,11 +978,9 @@ async function sair() {
         console.error("Erro encerrando a sessão:", erro);
     }
 
-    localStorage.removeItem("aluno");
+    window.meuFuturoStorage.clearIdentity();
 
     localStorage.removeItem("token");
-
-    sessionStorage.removeItem("aluno");
 
 
     window.location.href = "login.html";

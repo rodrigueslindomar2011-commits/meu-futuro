@@ -141,7 +141,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 function carregarObjetivos() {
 
-    const dados = localStorage.getItem(STORAGE_KEY);
+    const dados = window.meuFuturoStorage.getItem(STORAGE_KEY);
 
     if (!dados) {
 
@@ -158,7 +158,12 @@ function carregarObjetivos() {
 
         if (Array.isArray(dadosConvertidos)) {
 
-            objetivos = dadosConvertidos;
+            objetivos = dadosConvertidos.filter(
+                objetivo =>
+                    objetivo !== null &&
+                    typeof objetivo === "object" &&
+                    !Array.isArray(objetivo)
+            );
 
         } else {
 
@@ -184,7 +189,7 @@ function carregarObjetivos() {
 
 function salvarObjetivos() {
 
-    localStorage.setItem(
+    window.meuFuturoStorage.setItem(
         STORAGE_KEY,
         JSON.stringify(objetivos)
     );
@@ -224,12 +229,17 @@ function renderizarObjetivos() {
 
 
     listaOrdenada.forEach(function (objetivo) {
+        const objetivoId = Number(objetivo.id);
+
+        if (!Number.isSafeInteger(objetivoId) || objetivoId <= 0) {
+            return;
+        }
 
         const etapa = document.createElement("article");
 
         etapa.className = "etapa";
 
-        etapa.dataset.id = objetivo.id;
+        etapa.dataset.id = objetivoId;
 
 
         etapa.innerHTML = `
@@ -239,7 +249,7 @@ function renderizarObjetivos() {
             </div>
 
             <div class="etapa-ponto">
-                ${objetivo.icone || "🎯"}
+                ${escapeHTML(objetivo.icone || "🎯")}
             </div>
 
             <div class="etapa-conteudo">
@@ -253,7 +263,7 @@ function renderizarObjetivos() {
                     <button
                         class="menu-etapa"
                         type="button"
-                        onclick="removerObjetivo(${objetivo.id})"
+                        onclick="removerObjetivo(${objetivoId})"
                         title="Remover objetivo"
                     >
                         ⋮

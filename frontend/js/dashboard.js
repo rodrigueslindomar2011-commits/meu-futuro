@@ -32,8 +32,8 @@ document.addEventListener("DOMContentLoaded", () => {
 function obterAlunoStorage() {
 
     const fontes = [
-        localStorage.getItem("aluno"),
-        sessionStorage.getItem("aluno")
+        window.meuFuturoStorage.getItem("aluno"),
+        window.meuFuturoStorage.getSessionItem("aluno")
     ];
 
     for (const valor of fontes) {
@@ -327,7 +327,7 @@ const perfil =
 
     if (aluno) {
 
-        localStorage.setItem(
+        window.meuFuturoStorage.setItem(
             "aluno",
             JSON.stringify(aluno)
         );
@@ -1472,7 +1472,7 @@ function atualizarProximoPasso(
         if (link) {
 
             link.href =
-                "profissões.html";
+                "profissoes.html";
 
             link.textContent =
                 "Explorar profissões →";
@@ -1544,7 +1544,7 @@ function atualizarProximoPasso(
             "curriculo.html",
 
         carreiras:
-            "profissões.html"
+            "profissoes.html"
 
     };
 
@@ -2373,7 +2373,7 @@ function prepararCurriculo() {
     };
 
 
-    localStorage.setItem(
+    window.meuFuturoStorage.setItem(
         "dadosCurriculo",
         JSON.stringify(
             dadosCurriculo
@@ -2408,17 +2408,7 @@ async function sair() {
         console.error("Erro encerrando a sessão:", erro);
     }
 
-    localStorage.removeItem(
-        "aluno"
-    );
-
-    sessionStorage.removeItem(
-        "aluno"
-    );
-
-    localStorage.removeItem(
-        "dadosCurriculo"
-    );
+    window.meuFuturoStorage.clearIdentity();
     localStorage.removeItem("token");
 
     window.location.href =

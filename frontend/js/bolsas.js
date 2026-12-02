@@ -527,7 +527,7 @@ function verBolsa(nome) {
 function mostrarSalvas() {
 
     const salvas = JSON.parse(
-        localStorage.getItem("bolsasSalvas")
+        window.meuFuturoStorage.getItem("bolsasSalvas")
     ) || [];
 
 

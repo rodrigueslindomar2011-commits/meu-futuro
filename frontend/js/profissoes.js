@@ -418,10 +418,10 @@ document.addEventListener(
 function obterAlunoStorage() {
 
     const fontes = [
-        localStorage.getItem("aluno"),
-        sessionStorage.getItem("aluno"),
-        localStorage.getItem("usuario"),
-        sessionStorage.getItem("usuario")
+        window.meuFuturoStorage.getItem("aluno"),
+        window.meuFuturoStorage.getSessionItem("aluno"),
+        window.meuFuturoStorage.getItem("usuario"),
+        window.meuFuturoStorage.getSessionItem("usuario")
     ];
 
     for (const item of fontes) {
@@ -1953,7 +1953,7 @@ function salvarFavoritos() {
         );
 
 
-    localStorage.setItem(
+    window.meuFuturoStorage.setItem(
         obterChaveFavoritos(),
         JSON.stringify(
             favoritos
@@ -1975,7 +1975,7 @@ function carregarFavoritos() {
 
         favoritos =
             JSON.parse(
-                localStorage.getItem(
+                window.meuFuturoStorage.getItem(
                     obterChaveFavoritos()
                 )
             ) || [];
@@ -2059,7 +2059,7 @@ function abrirProfissao(
     }
 
 
-    localStorage.setItem(
+    window.meuFuturoStorage.setItem(
         "profissaoSelecionada",
         JSON.stringify(
             dados

@@ -1154,7 +1154,7 @@ function salvarResultadoParaPossibilidades(
            SESSION STORAGE
         --------------------------------------------- */
 
-        sessionStorage.setItem(
+        window.meuFuturoStorage.setSessionItem(
             "resultadoTeste",
             resultadoJSON
         );
@@ -1164,7 +1164,7 @@ function salvarResultadoParaPossibilidades(
            LOCAL STORAGE
         --------------------------------------------- */
 
-        localStorage.setItem(
+        window.meuFuturoStorage.setItem(
             "resultadoTeste",
             resultadoJSON
         );
@@ -1195,7 +1195,7 @@ function obterResultadoSalvo() {
         --------------------------------------------- */
 
         const resultadoSessao =
-            sessionStorage.getItem(
+            window.meuFuturoStorage.getSessionItem(
                 "resultadoTeste"
             );
 
@@ -1216,7 +1216,7 @@ function obterResultadoSalvo() {
         --------------------------------------------- */
 
         const resultadoLocal =
-            localStorage.getItem(
+            window.meuFuturoStorage.getItem(
                 "resultadoTeste"
             );
 
@@ -1257,7 +1257,7 @@ function obterAlunoId() {
     --------------------------------------------- */
 
     const alunoId =
-        localStorage.getItem(
+        window.meuFuturoStorage.getItem(
             "alunoId"
         );
 
@@ -1281,7 +1281,7 @@ function obterAlunoId() {
     --------------------------------------------- */
 
     const usuario =
-        localStorage.getItem(
+        window.meuFuturoStorage.getItem(
             "aluno"
         );
 
@@ -1322,7 +1322,7 @@ function obterAlunoId() {
     --------------------------------------------- */
 
     const usuarioLogado =
-        localStorage.getItem(
+        window.meuFuturoStorage.getItem(
             "usuario"
         );
 
@@ -1692,12 +1692,12 @@ function refazerTeste() {
        Remove resultado anterior
     --------------------------------------------- */
 
-    sessionStorage.removeItem(
+    window.meuFuturoStorage.removeSessionItem(
         "resultadoTeste"
     );
 
 
-    localStorage.removeItem(
+    window.meuFuturoStorage.removeItem(
         "resultadoTeste"
     );
 

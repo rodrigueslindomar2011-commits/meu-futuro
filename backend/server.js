@@ -8,7 +8,7 @@ const cors = require("cors");
 const crypto = require("crypto");
 const helmet = require("helmet");
 const path = require("path");
-const sqlite3 = require("sqlite3").verbose();
+const { createDatabase } = require("./database");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
@@ -24,6 +24,8 @@ const JWT_SECRET_CONFIGURED =
 const IS_PRODUCTION =
     process.env.NODE_ENV === "production" ||
     Boolean(process.env.RENDER);
+const DATABASE_PROVIDER =
+    String(process.env.DATABASE_PROVIDER || "sqlite").trim().toLowerCase();
 const SESSION_COOKIE = "meu_futuro_session";
 const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 const TERMS_VERSION = "1.0";
@@ -40,11 +42,21 @@ const PUBLIC_BASE_URL =
 const AUTH_CONFIGURATION_ERROR =
     "A autenticação está indisponível. Configure JWT_SECRET nas variáveis de ambiente do servidor.";
 
+if (!["sqlite", "postgres"].includes(DATABASE_PROVIDER)) {
+    throw new Error("DATABASE_PROVIDER deve ser sqlite ou postgres.");
+}
+
 function isLegalPlaceholder(value) {
     return (
         !value ||
         /placeholder|preencher|ainda não informado|não definido|todo/i.test(value)
     );
+}
+
+function isUniqueConstraintError(error) {
+    return error?.code === "23505" ||
+        /UNIQUE constraint failed|duplicate key value violates unique constraint/i
+            .test(String(error?.message || ""));
 }
 
 function isValidProductionBaseUrl(value) {
@@ -85,6 +97,13 @@ if (!JWT_SECRET_CONFIGURED) {
 }
 
 if (IS_PRODUCTION) {
+    const databaseConfiguration = DATABASE_PROVIDER === "postgres"
+        ? { DATABASE_URL: Boolean(process.env.DATABASE_URL) }
+        : {
+            DATABASE_PATH:
+                Boolean(process.env.DATABASE_PATH) &&
+                path.isAbsolute(process.env.DATABASE_PATH)
+        };
     const requiredConfiguration = {
         JWT_SECRET: JWT_SECRET_CONFIGURED,
         PUBLIC_BASE_URL: isValidProductionBaseUrl(PUBLIC_BASE_URL),
@@ -92,14 +111,7 @@ if (IS_PRODUCTION) {
         PRIVACY_CONTACT_EMAIL: PRIVACY_CONTACT_IS_VALID,
         LEGAL_REVIEW_APPROVED:
             process.env.LEGAL_REVIEW_APPROVED === "true",
-        DATABASE_PATH:
-            Boolean(process.env.DATABASE_PATH) &&
-            path.isAbsolute(process.env.DATABASE_PATH),
-        SMTP_HOST: Boolean(process.env.SMTP_HOST),
-        SMTP_PORT: SMTP_CONFIGURED,
-        SMTP_USER: Boolean(process.env.SMTP_USER),
-        SMTP_PASSWORD: Boolean(process.env.SMTP_PASSWORD),
-        SMTP_FROM: Boolean(process.env.SMTP_FROM)
+        ...databaseConfiguration
     };
 
     const missingConfiguration = Object.entries(
@@ -113,6 +125,12 @@ if (IS_PRODUCTION) {
             `Configuração de produção incompleta: ${missingConfiguration.join(", ")}`
         );
     }
+}
+
+if (IS_PRODUCTION && !EMAIL_TRANSPORT) {
+    console.warn(
+        "SMTP não configurado. A recuperação de senha por e-mail permanecerá indisponível."
+    );
 }
 
 function opcoesCookieSessao() {
@@ -176,9 +194,11 @@ function autenticarToken(req, res, next) {
 
         db.get(
             `
-            SELECT versao
-            FROM versoes_autenticacao
-            WHERE aluno_id = ?
+            SELECT alunos.id AS aluno_id, versoes_autenticacao.versao
+            FROM alunos
+            LEFT JOIN versoes_autenticacao
+                ON versoes_autenticacao.aluno_id = alunos.id
+            WHERE alunos.id = ?
             `,
             [Number(usuario.id)],
             (erroVersao, registroVersao) => {
@@ -194,10 +214,14 @@ function autenticarToken(req, res, next) {
                     });
                 }
 
-                const versaoAtual =
-                    registroVersao
-                        ? Number(registroVersao.versao)
-                        : 0;
+                if (!registroVersao) {
+                    return res.status(401).json({
+                        sucesso: false,
+                        erro: "Conta não encontrada."
+                    });
+                }
+
+                const versaoAtual = Number(registroVersao.versao || 0);
 
                 if (Number(usuario.ver || 0) !== versaoAtual) {
                     return res.status(401).json({
@@ -297,20 +321,24 @@ app.use(helmet({
     }
 }));
 
-const configuredOrigin = PUBLIC_BASE_URL;
+const configuredOrigin = isValidProductionBaseUrl(PUBLIC_BASE_URL)
+    ? new URL(PUBLIC_BASE_URL).origin
+    : "";
+
+function isAllowedRequestOrigin(origin) {
+    if (!origin) return true;
+    const isLocalOrigin =
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+
+    return (
+        (!IS_PRODUCTION && isLocalOrigin) ||
+        (configuredOrigin && origin === configuredOrigin)
+    );
+}
 
 app.use(cors({
     origin(origin, callback) {
-        const isLocalOrigin =
-            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
-                origin || ""
-            );
-
-        if (
-            !origin ||
-            isLocalOrigin ||
-            (configuredOrigin && origin === configuredOrigin)
-        ) {
+        if (isAllowedRequestOrigin(origin)) {
             return callback(null, true);
         }
 
@@ -318,6 +346,21 @@ app.use(cors({
     },
     credentials: true
 }));
+
+app.use("/api", (req, res, next) => {
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+        return next();
+    }
+
+    if (isAllowedRequestOrigin(req.get("origin"))) {
+        return next();
+    }
+
+    return res.status(403).json({
+        sucesso: false,
+        erro: "Origem da solicitação não autorizada."
+    });
+});
 
 const apiRateLimit = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -438,6 +481,236 @@ app.get("/api/config/public", (req, res) => {
     });
 });
 
+app.get("/api/dados/exportar", autenticarToken, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const alunoId = Number(req.usuario.id);
+    const consultas = {
+        conta: `
+            SELECT id, nome, email, created_at
+            FROM alunos
+            WHERE id = ?
+        `,
+        perfilCadastro: `
+            SELECT aluno_id, data_nascimento, ano_escolar, materias,
+                   atividades, area_interesse, profissao_desejada, objetivo
+            FROM perfis_cadastro
+            WHERE aluno_id = ?
+        `,
+        consentimentos: `
+            SELECT finalidade, versao_politica, aceito_em
+            FROM registros_consentimento
+            WHERE aluno_id = ?
+        `,
+        resultadosVocacionais: `
+            SELECT id, perfil_principal, codigo, pontuacoes, created_at
+            FROM resultados
+            WHERE aluno_id = ?
+        `,
+        respostasQuestionarios: `
+            SELECT pergunta_id, resposta, created_at
+            FROM respostas_teste
+            WHERE aluno_id = ?
+        `,
+        curriculos: `
+            SELECT id, titulo, modelo, cor, objetivo, sobre_mim, telefone,
+                   cidade, linkedin, email, foto, created_at, updated_at
+            FROM curriculos
+            WHERE aluno_id = ?
+        `,
+        experiencias: `
+            SELECT * FROM curriculo_experiencias
+            WHERE curriculo_id IN (SELECT id FROM curriculos WHERE aluno_id = ?)
+        `,
+        formacoes: `
+            SELECT * FROM curriculo_formacoes
+            WHERE curriculo_id IN (SELECT id FROM curriculos WHERE aluno_id = ?)
+        `,
+        cursos: `
+            SELECT * FROM curriculo_cursos
+            WHERE curriculo_id IN (SELECT id FROM curriculos WHERE aluno_id = ?)
+        `,
+        habilidades: `
+            SELECT * FROM curriculo_habilidades
+            WHERE curriculo_id IN (SELECT id FROM curriculos WHERE aluno_id = ?)
+        `,
+        idiomas: `
+            SELECT * FROM curriculo_idiomas
+            WHERE curriculo_id IN (SELECT id FROM curriculos WHERE aluno_id = ?)
+        `,
+        projetos: `
+            SELECT * FROM curriculo_projetos
+            WHERE curriculo_id IN (SELECT id FROM curriculos WHERE aluno_id = ?)
+        `
+    };
+
+    try {
+        const dados = await Promise.all(
+            Object.entries(consultas).map(([nome, sql]) =>
+                new Promise((resolve, reject) => {
+                    db.all(sql, [alunoId], (erro, linhas) => {
+                        if (erro) return reject(erro);
+                        resolve([nome, linhas]);
+                    });
+                })
+            )
+        );
+        const exportacao = {
+            versao: 1,
+            exportadoEm: new Date().toISOString(),
+            dados: Object.fromEntries(dados)
+        };
+        res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="meu-futuro-dados-${alunoId}.json"`
+        );
+        return res.json(exportacao);
+    } catch (erro) {
+        console.error("Erro ao exportar dados da conta:", erro.message);
+        return res.status(500).json({
+            sucesso: false,
+            erro: "Não foi possível exportar seus dados."
+        });
+    }
+});
+
+function validarOrigemConta(req, res, next) {
+    const origem = req.get("origin");
+    if (!origem) return next();
+
+    if (
+        !IS_PRODUCTION &&
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origem)
+    ) {
+        return next();
+    }
+
+    const origemEsperada = PUBLIC_BASE_URL
+        ? new URL(PUBLIC_BASE_URL).origin
+        : `${req.protocol}://${req.get("host")}`;
+
+    if (origem !== origemEsperada) {
+        return res.status(403).json({
+            sucesso: false,
+            erro: "Origem da solicitação não autorizada."
+        });
+    }
+
+    return next();
+}
+
+const accountDeletionRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+        sucesso: false,
+        erro: "Muitas tentativas de exclusão. Aguarde antes de tentar novamente."
+    }
+});
+
+app.delete(
+    "/api/conta",
+    accountDeletionRateLimit,
+    autenticarToken,
+    validarOrigemConta,
+    async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const alunoId = Number(req.usuario.id);
+    const senha = typeof req.body?.senha === "string" ? req.body.senha : "";
+    const confirmacao = typeof req.body?.confirmacao === "string"
+        ? req.body.confirmacao
+        : "";
+
+    if (!senha || confirmacao !== "EXCLUIR") {
+        return res.status(400).json({
+            sucesso: false,
+            erro: "Informe sua senha e digite EXCLUIR para confirmar."
+        });
+    }
+
+    try {
+        const aluno = await new Promise((resolve, reject) => {
+            db.get(
+                "SELECT id, senha FROM alunos WHERE id = ?",
+                [alunoId],
+                (erro, linha) => erro ? reject(erro) : resolve(linha)
+            );
+        });
+
+        if (!aluno) {
+            return res.status(404).json({
+                sucesso: false,
+                erro: "Conta não encontrada."
+            });
+        }
+
+        if (!await bcrypt.compare(senha, aluno.senha)) {
+            return res.status(403).json({
+                sucesso: false,
+                erro: "Senha incorreta."
+            });
+        }
+
+        const exclusoes = [
+            ["DELETE FROM respostas_teste WHERE aluno_id = ?", [alunoId]],
+            ["DELETE FROM resultados WHERE aluno_id = ?", [alunoId]],
+            ["DELETE FROM curriculos WHERE aluno_id = ?", [alunoId]],
+            ["DELETE FROM alunos WHERE id = ?", [alunoId]]
+        ];
+
+        db.run("BEGIN IMMEDIATE", (erroInicio) => {
+            if (erroInicio) {
+                console.error("Erro iniciando exclusão da conta:", erroInicio.message);
+                return res.status(500).json({
+                    sucesso: false,
+                    erro: "Não foi possível excluir a conta."
+                });
+            }
+
+            function executarExclusao(indice) {
+                if (indice === exclusoes.length) {
+                    return db.run("COMMIT", (erroCommit) => {
+                        if (erroCommit) {
+                            return db.run("ROLLBACK", () => {
+                                console.error("Erro confirmando exclusão da conta:", erroCommit.message);
+                                res.status(500).json({
+                                    sucesso: false,
+                                    erro: "Não foi possível excluir a conta."
+                                });
+                            });
+                        }
+                        res.clearCookie(SESSION_COOKIE, opcoesCookieSessao());
+                        return res.json({ sucesso: true });
+                    });
+                }
+
+                const [sql, parametros] = exclusoes[indice];
+                db.run(sql, parametros, (erroExclusao) => {
+                    if (erroExclusao) {
+                        return db.run("ROLLBACK", () => {
+                            console.error("Erro excluindo dados da conta:", erroExclusao.message);
+                            res.status(500).json({
+                                sucesso: false,
+                                erro: "Não foi possível excluir a conta."
+                            });
+                        });
+                    }
+                    executarExclusao(indice + 1);
+                });
+            }
+
+            executarExclusao(0);
+        });
+    } catch (erro) {
+        console.error("Erro validando solicitação de exclusão:", erro.message);
+        return res.status(500).json({
+            sucesso: false,
+            erro: "Não foi possível processar a solicitação de exclusão."
+        });
+    }
+});
+
 app.post("/api/logout", (req, res) => {
     const token = obterCookie(req, SESSION_COOKIE);
 
@@ -463,31 +736,31 @@ app.post("/api/logout", (req, res) => {
         return res.json({ sucesso: true });
     }
 
-    db.run(
-        `
-        INSERT INTO versoes_autenticacao (aluno_id, versao)
-        VALUES (?, 1)
-        ON CONFLICT(aluno_id)
-        DO UPDATE SET versao = versao + 1
-        `,
-        [Number(usuario.id)],
-        (erro) => {
-            limparCookie();
+   db.run(
+    `
+    INSERT INTO versoes_autenticacao (aluno_id, versao)
+    VALUES (?, 1)
+    ON CONFLICT(aluno_id)
+    DO UPDATE SET versao = versoes_autenticacao.versao + 1
+    `,
+    [Number(usuario.id)],
+    (erro) => {
+        limparCookie();
 
-            if (erro) {
-                console.error(
-                    "Erro revogando a sessão no logout:",
-                    erro.message
-                );
-                return res.status(500).json({
-                    sucesso: false,
-                    erro: "Não foi possível encerrar a sessão no servidor."
-                });
-            }
-
-            return res.json({ sucesso: true });
+        if (erro) {
+            console.error(
+                "Erro revogando a sessão no logout:",
+                erro.message
+            );
+            return res.status(500).json({
+                sucesso: false,
+                erro: "Não foi possível encerrar a sessão no servidor."
+            });
         }
-    );
+
+        return res.json({ sucesso: true });
+    }
+);
 });
 
 // ============================================================
@@ -519,31 +792,13 @@ if (process.env.OPENROUTER_API_KEY) {
 // BANCO DE DADOS
 // ============================================================
 
-const db = new sqlite3.Database(DB_PATH, (erro) => {
-
-    if (erro) {
-        console.error("Erro ao abrir banco de dados:");
-        console.error(erro.message);
-        return;
-    }
-
-    console.log("Banco de dados conectado.");
-
-    // Ativar foreign keys
-    db.run("PRAGMA foreign_keys = ON", (erroPragma) => {
-
-        if (erroPragma) {
-            console.error(
-                "Erro ao ativar foreign keys:",
-                erroPragma.message
-            );
-        }
-
-    });
-    
-    db.configure("busyTimeout", 10000);
-
-
+const db = createDatabase({
+    provider: DATABASE_PROVIDER,
+    databasePath: DB_PATH,
+    databaseUrl: process.env.DATABASE_URL,
+    ssl: !IS_PRODUCTION && process.env.DATABASE_SSL === "false"
+        ? false
+        : undefined
 });
 
 // ============================================================
@@ -551,6 +806,12 @@ const db = new sqlite3.Database(DB_PATH, (erro) => {
 // ============================================================
 
 db.serialize(() => {
+    db.run(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
 
     // --------------------------------------------------------
     // ALUNOS
@@ -581,6 +842,29 @@ db.serialize(() => {
 
         }
 
+    });
+
+    db.run(`
+        CREATE TABLE IF NOT EXISTS perfis_cadastro (
+            aluno_id INTEGER PRIMARY KEY,
+            data_nascimento TEXT NOT NULL DEFAULT '',
+            ano_escolar TEXT NOT NULL DEFAULT '',
+            materias TEXT NOT NULL DEFAULT '[]',
+            atividades TEXT NOT NULL DEFAULT '[]',
+            area_interesse TEXT NOT NULL DEFAULT '',
+            profissao_desejada TEXT NOT NULL DEFAULT '',
+            objetivo TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (aluno_id)
+                REFERENCES alunos(id)
+                ON DELETE CASCADE
+        )
+    `, (erro) => {
+        if (erro) {
+            console.error(
+                "Erro criando tabela de dados de cadastro:",
+                erro.message
+            );
+        }
     });
 
     db.run(`
@@ -1043,34 +1327,62 @@ db.serialize(() => {
 
     });
 
-    // Inserir perguntas padrão
-    inserirPerguntasPadrao();
-
+    db.run(`
+        INSERT INTO schema_migrations (version, applied_at)
+        VALUES (1, CURRENT_TIMESTAMP)
+        ON CONFLICT(version) DO NOTHING
+    `);
 });
+
+const DATABASE_TABLES = [
+    "alunos",
+    "perfis_cadastro",
+    "versoes_autenticacao",
+    "tokens_redefinicao_senha",
+    "registros_consentimento",
+    "perguntas",
+    "resultados",
+    "respostas_teste",
+    "curriculos",
+    "curriculo_experiencias",
+    "curriculo_formacoes",
+    "curriculo_cursos",
+    "curriculo_habilidades",
+    "curriculo_idiomas",
+    "curriculo_projetos"
+];
+
+const databaseReady = db.waitForIdle()
+    .then(async () => {
+        const applied = await db.getAsync(
+            "SELECT MAX(version) AS version FROM schema_migrations"
+        );
+        if (Number(applied && applied.version) !== 1) {
+            throw new Error("A migração de esquema inicial não foi aplicada.");
+        }
+
+        for (const table of DATABASE_TABLES) {
+            await db.getAsync(`SELECT 1 FROM ${table} LIMIT 0`);
+        }
+        await inserirPerguntasPadrao();
+    });
 
 // ============================================================
 // PERGUNTAS PADRÃO
 // ============================================================
 
 function inserirPerguntasPadrao() {
-
-    db.get(
+    return new Promise((resolve, reject) => db.get(
         `SELECT COUNT(*) AS total FROM perguntas`,
         [],
-        (erro, resultado) => {
+        async (erro, resultado) => {
 
             if (erro) {
-
-                console.error(
-                    "Erro verificando perguntas:",
-                    erro.message
-                );
-
-                return;
+                return reject(erro);
             }
 
             if (resultado.total > 0) {
-                return;
+                return resolve();
             }
 
             const perguntas = [
@@ -1383,41 +1695,30 @@ function inserirPerguntasPadrao() {
 
             ];
 
-            const stmt = db.prepare(`
-                INSERT INTO perguntas
-                (pergunta, alternativas)
-                VALUES (?, ?)
-            `);
-
-            perguntas.forEach((item) => {
-
-                stmt.run(
-                    item.pergunta,
-                    JSON.stringify(item.alternativas)
-                );
-
-            });
-
-            stmt.finalize((erroFinalize) => {
-
-                if (erroFinalize) {
-
-                    console.error(
-                        "Erro inserindo perguntas:",
-                        erroFinalize.message
-                    );
-
-                    return;
-                }
-
-                console.log(
-                    "Perguntas padrão inseridas no banco."
-                );
-
-            });
+            try {
+                await db.transaction(async () => {
+                    for (const item of perguntas) {
+                        await db.runAsync(
+                            `
+                            INSERT INTO perguntas
+                                (pergunta, alternativas)
+                            VALUES (?, ?)
+                            `,
+                            [
+                                item.pergunta,
+                                JSON.stringify(item.alternativas)
+                            ]
+                        );
+                    }
+                });
+                console.log("Perguntas padrão inseridas no banco.");
+                resolve();
+            } catch (erroInsercao) {
+                reject(erroInsercao);
+            }
 
         }
-    );
+    ));
 
 }
 
@@ -1990,10 +2291,31 @@ app.post("/api/cadastro", async (req, res) => {
         .toLowerCase();
 
     const senha = String(req.body.senha || "");
+    const dataNascimento = String(req.body.dataNascimento || "");
+    const anoEscolar = String(req.body.anoEscolar || "");
+    const areaInteresse = String(req.body.areaInteresse || "");
+    const profissaoDesejada = String(req.body.profissao || "").trim();
+    const objetivo = String(req.body.objetivo || "").trim();
+    const materias = req.body.materias === undefined
+        ? []
+        : req.body.materias;
+    const atividades = req.body.atividades === undefined
+        ? []
+        : req.body.atividades;
     const aceitouTermos =
         req.body.aceitouTermos === true;
     const reconheceuPrivacidade =
         req.body.reconheceuPrivacidade === true;
+    const camposTextoValidos = [
+        "dataNascimento",
+        "anoEscolar",
+        "areaInteresse",
+        "profissao",
+        "objetivo"
+    ].every(campo =>
+        req.body[campo] === undefined ||
+        typeof req.body[campo] === "string"
+    );
 
     if (
         !nome ||
@@ -2025,6 +2347,62 @@ app.post("/api/cadastro", async (req, res) => {
     if (!aceitouTermos || !reconheceuPrivacidade) {
         return res.status(400).json({
             erro: "Aceite os Termos de Uso e confirme a leitura do Aviso de Privacidade para continuar."
+        });
+    }
+
+    const dataNascimentoObjeto = dataNascimento
+        ? new Date(`${dataNascimento}T00:00:00.000Z`)
+        : null;
+    const dataNascimentoValida =
+        /^\d{4}-\d{2}-\d{2}$/.test(dataNascimento) &&
+        dataNascimentoObjeto &&
+        Number.isFinite(dataNascimentoObjeto.getTime()) &&
+        dataNascimentoObjeto.toISOString().slice(0, 10) === dataNascimento &&
+        dataNascimento <= new Date().toISOString().slice(0, 10);
+    const anosEscolares = new Set([
+        "6",
+        "7",
+        "8",
+        "9",
+        "1EM",
+        "2EM",
+        "3EM"
+    ]);
+    const areasInteresse = new Set([
+        "",
+        "tecnologia",
+        "engenharia",
+        "saude",
+        "educacao",
+        "negocios",
+        "direito",
+        "artes",
+        "ciencias"
+    ]);
+    const listaValida = valor =>
+        Array.isArray(valor) &&
+        valor.length <= 20 &&
+        valor.every(item =>
+            typeof item === "string" &&
+            item.trim().length > 0 &&
+            item.trim().length <= 100
+        );
+
+    if (
+        !camposTextoValidos ||
+        !dataNascimentoValida ||
+        !anosEscolares.has(anoEscolar) ||
+        !areasInteresse.has(areaInteresse) ||
+        !listaValida(materias) ||
+        materias.length === 0 ||
+        !listaValida(atividades) ||
+        atividades.length === 0 ||
+        profissaoDesejada.length > 500 ||
+        objetivo.length > 1000
+    ) {
+        return res.status(400).json({
+            sucesso: false,
+            erro: "Os dados de perfil enviados são inválidos."
         });
     }
 
@@ -2088,11 +2466,7 @@ app.post("/api/cadastro", async (req, res) => {
                                 erro.message
                             );
 
-                            if (
-                                erro.message.includes(
-                                    "UNIQUE constraint failed"
-                                )
-                            ) {
+                            if (isUniqueConstraintError(erro)) {
 
                                 return res.status(409).json({
                                     erro:
@@ -2113,51 +2487,101 @@ app.post("/api/cadastro", async (req, res) => {
 
                         db.run(
                             `
-                            INSERT INTO registros_consentimento
-                                (aluno_id, finalidade, versao_politica)
-                            VALUES
-                                (?, 'terms-of-use', ?),
-                                (?, 'privacy-notice-acknowledgement', ?)
+                            INSERT INTO perfis_cadastro (
+                                aluno_id,
+                                data_nascimento,
+                                ano_escolar,
+                                materias,
+                                atividades,
+                                area_interesse,
+                                profissao_desejada,
+                                objetivo
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                             `,
                             [
                                 alunoId,
-                                TERMS_VERSION,
-                                alunoId,
-                                PRIVACY_VERSION
+                                dataNascimento,
+                                anoEscolar,
+                                JSON.stringify(materias),
+                                JSON.stringify(atividades),
+                                areaInteresse,
+                                profissaoDesejada,
+                                objetivo
                             ],
-                            (erroConsentimento) => {
-                                if (erroConsentimento) {
+                            (erroPerfil) => {
+                                if (erroPerfil) {
                                     console.error(
-                                        "Erro registrando aceite de cadastro:",
-                                        erroConsentimento.message
+                                        "Erro salvando dados de cadastro:",
+                                        erroPerfil.message
                                     );
-
                                     return db.run(
                                         "DELETE FROM alunos WHERE id = ?",
                                         [alunoId],
                                         (erroRemocao) => {
                                             if (erroRemocao) {
                                                 console.error(
-                                                    "Erro removendo cadastro sem registro de aceite:",
+                                                    "Erro removendo cadastro incompleto:",
                                                     erroRemocao.message
                                                 );
                                             }
                                             return res.status(500).json({
                                                 sucesso: false,
-                                                erro: "Não foi possível registrar os aceites do cadastro."
+                                                erro: "Não foi possível salvar os dados do cadastro."
                                             });
                                         }
                                     );
                                 }
 
-                                return res.status(201).json({
-                                    sucesso: true,
-                                    aluno: {
-                                        id: alunoId,
-                                        nome,
-                                        email
+                                db.run(
+                                    `
+                                    INSERT INTO registros_consentimento
+                                        (aluno_id, finalidade, versao_politica)
+                                    VALUES
+                                        (?, 'terms-of-use', ?),
+                                        (?, 'privacy-notice-acknowledgement', ?)
+                                    `,
+                                    [
+                                        alunoId,
+                                        TERMS_VERSION,
+                                        alunoId,
+                                        PRIVACY_VERSION
+                                    ],
+                                    (erroConsentimento) => {
+                                        if (erroConsentimento) {
+                                            console.error(
+                                                "Erro registrando aceite de cadastro:",
+                                                erroConsentimento.message
+                                            );
+
+                                            return db.run(
+                                                "DELETE FROM alunos WHERE id = ?",
+                                                [alunoId],
+                                                (erroRemocao) => {
+                                                    if (erroRemocao) {
+                                                        console.error(
+                                                            "Erro removendo cadastro sem registro de aceite:",
+                                                            erroRemocao.message
+                                                        );
+                                                    }
+                                                    return res.status(500).json({
+                                                        sucesso: false,
+                                                        erro: "Não foi possível registrar os aceites do cadastro."
+                                                    });
+                                                }
+                                            );
+                                        }
+
+                                        return res.status(201).json({
+                                            sucesso: true,
+                                            aluno: {
+                                                id: alunoId,
+                                                nome,
+                                                email
+                                            }
+                                        });
                                     }
-                                });
+                                );
                             }
                         );
 
@@ -2942,6 +3366,56 @@ app.get(
 // DASHBOARD DO ALUNO
 // ============================================================
 
+function formatarPerfilCadastro(aluno) {
+    function lerLista(valor, campo) {
+        if (!valor) {
+            return [];
+        }
+
+        try {
+            const lista = JSON.parse(valor);
+            return Array.isArray(lista) ? lista : [];
+        } catch (erro) {
+            console.error(
+                `Erro interpretando ${campo} do cadastro:`,
+                erro.message
+            );
+            return [];
+        }
+    }
+
+    const dataNascimento = aluno.data_nascimento || "";
+    let idade = null;
+
+    if (dataNascimento) {
+        const nascimento = new Date(`${dataNascimento}T00:00:00.000Z`);
+        const hoje = new Date();
+        idade = hoje.getUTCFullYear() - nascimento.getUTCFullYear();
+
+        if (
+            hoje.getUTCMonth() < nascimento.getUTCMonth() ||
+            (
+                hoje.getUTCMonth() === nascimento.getUTCMonth() &&
+                hoje.getUTCDate() < nascimento.getUTCDate()
+            )
+        ) {
+            idade--;
+        }
+    }
+
+    return {
+        ...aluno,
+        data_nascimento: dataNascimento,
+        idade,
+        ano_escolar: aluno.ano_escolar || "",
+        materias: lerLista(aluno.materias, "matérias"),
+        atividades: lerLista(aluno.atividades, "atividades"),
+        area_interesse: aluno.area_interesse || "",
+        profissao_desejada: aluno.profissao_desejada || "",
+        objetivo: aluno.objetivo || ""
+    };
+}
+
 app.get(
     "/api/aluno/:id",
     autenticarToken,
@@ -2979,12 +3453,20 @@ app.get(
         db.get(
             `
             SELECT
-                id,
-                nome,
-                email,
-               created_at
-            FROM alunos
-            WHERE id = ?
+                a.id,
+                a.nome,
+                a.email,
+                a.created_at,
+                pc.data_nascimento,
+                pc.ano_escolar,
+                pc.materias,
+                pc.atividades,
+                pc.area_interesse,
+                pc.profissao_desejada,
+                pc.objetivo
+            FROM alunos a
+            LEFT JOIN perfis_cadastro pc ON pc.aluno_id = a.id
+            WHERE a.id = ?
             `,
             [alunoId],
             (erro, aluno) => {
@@ -3013,7 +3495,7 @@ app.get(
                 }
 
                 return res.json({
-                    aluno
+                    aluno: formatarPerfilCadastro(aluno)
                 });
 
             }
@@ -3084,12 +3566,20 @@ app.get(
         db.get(
             `
             SELECT
-                id,
-                nome,
-                email,
-               created_at
-            FROM alunos
-            WHERE id = ?
+                a.id,
+                a.nome,
+                a.email,
+                a.created_at,
+                pc.data_nascimento,
+                pc.ano_escolar,
+                pc.materias,
+                pc.atividades,
+                pc.area_interesse,
+                pc.profissao_desejada,
+                pc.objetivo
+            FROM alunos a
+            LEFT JOIN perfis_cadastro pc ON pc.aluno_id = a.id
+            WHERE a.id = ?
             `,
             [alunoId],
             (erro, aluno) => {
@@ -3373,20 +3863,7 @@ app.get(
 
                                     sucesso: true,
 
-                                    aluno: {
-
-                                        id:
-                                            aluno.id,
-
-                                        nome:
-                                            aluno.nome,
-
-                                        email:
-                                            aluno.email,
-
-                                        created_at:
-                                            aluno.created_at
-                                    },
+                                    aluno: formatarPerfilCadastro(aluno),
 
                                     resultado:
                                         resultadoFormatado,
@@ -3402,6 +3879,203 @@ app.get(
         );
     }
 );
+// ============================================================
+// CORRIGIR DADOS DO PERFIL
+// ============================================================
+
+app.put(
+    "/api/perfil",
+    autenticarToken,
+    validarOrigemConta,
+    (req, res) => {
+        res.setHeader("Cache-Control", "no-store");
+        const alunoId = Number(req.usuario.id);
+        const nome = typeof req.body?.nome === "string"
+            ? req.body.nome.trim()
+            : "";
+        const email = typeof req.body?.email === "string"
+            ? req.body.email.trim().toLowerCase()
+            : "";
+        const dataNascimento = typeof req.body?.dataNascimento === "string"
+            ? req.body.dataNascimento
+            : null;
+        const anoEscolar = typeof req.body?.anoEscolar === "string"
+            ? req.body.anoEscolar
+            : null;
+        const areaInteresse = typeof req.body?.areaInteresse === "string"
+            ? req.body.areaInteresse
+            : null;
+        const profissao = typeof req.body?.profissao === "string"
+            ? req.body.profissao.trim()
+            : null;
+        const objetivo = typeof req.body?.objetivo === "string"
+            ? req.body.objetivo.trim()
+            : null;
+        const materias = req.body?.materias;
+        const atividades = req.body?.atividades;
+        const dataObj = dataNascimento
+            ? new Date(`${dataNascimento}T00:00:00.000Z`)
+            : null;
+        const dataValida = dataNascimento !== null &&
+            (!dataNascimento || (
+                /^\d{4}-\d{2}-\d{2}$/.test(dataNascimento) &&
+                dataObj &&
+                Number.isFinite(dataObj.getTime()) &&
+                dataObj.toISOString().slice(0, 10) === dataNascimento &&
+                dataNascimento <= new Date().toISOString().slice(0, 10)
+            ));
+        const anosEscolares = new Set(["", "6", "7", "8", "9", "1EM", "2EM", "3EM"]);
+        const areasInteresse = new Set([
+            "", "tecnologia", "engenharia", "saude", "educacao",
+            "negocios", "direito", "artes", "ciencias"
+        ]);
+        const listaValida = valor =>
+            Array.isArray(valor) &&
+            valor.length <= 20 &&
+            valor.every(item =>
+                typeof item === "string" &&
+                item.trim().length > 0 &&
+                item.trim().length <= 100
+            );
+
+        if (
+            !Number.isInteger(alunoId) ||
+            alunoId <= 0 ||
+            !nome ||
+            nome.length > 120 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+            email.length > 254 ||
+            !dataValida ||
+            !anosEscolares.has(anoEscolar) ||
+            !areasInteresse.has(areaInteresse) ||
+            !listaValida(materias) ||
+            !listaValida(atividades) ||
+            (materias.length > 0 && atividades.length === 0) ||
+            (atividades.length > 0 && materias.length === 0) ||
+            profissao === null ||
+            profissao.length > 500 ||
+            objetivo === null ||
+            objetivo.length > 1000
+        ) {
+            return res.status(400).json({
+                sucesso: false,
+                erro: "Os dados de perfil enviados são inválidos."
+            });
+        }
+
+        db.run("BEGIN IMMEDIATE", erroInicio => {
+            if (erroInicio) {
+                console.error("Erro iniciando correção do perfil:", erroInicio.message);
+                return res.status(500).json({
+                    sucesso: false,
+                    erro: "Não foi possível corrigir os dados do perfil."
+                });
+            }
+
+            function falhar(status, mensagem, erro) {
+                if (erro) {
+                    console.error("Erro corrigindo dados do perfil:", erro.message);
+                }
+                db.run("ROLLBACK", () => {
+                    res.status(status).json({ sucesso: false, erro: mensagem });
+                });
+            }
+
+            db.get(
+                "SELECT id FROM alunos WHERE LOWER(email) = ? AND id != ?",
+                [email, alunoId],
+                (erroEmail, alunoExistente) => {
+                    if (erroEmail) {
+                        return falhar(500, "Não foi possível corrigir os dados do perfil.", erroEmail);
+                    }
+                    if (alunoExistente) {
+                        return falhar(409, "Este e-mail já está associado a outra conta.");
+                    }
+
+                    db.run(
+                        "UPDATE alunos SET nome = ?, email = ? WHERE id = ?",
+                        [nome, email, alunoId],
+                        erroAluno => {
+                            if (erroAluno) {
+                                const duplicado =
+                                    isUniqueConstraintError(erroAluno);
+                                return falhar(
+                                    duplicado ? 409 : 500,
+                                    duplicado
+                                        ? "Este e-mail já está associado a outra conta."
+                                        : "Não foi possível corrigir os dados do perfil.",
+                                    erroAluno
+                                );
+                            }
+
+                            db.run(
+                                `
+                                INSERT INTO perfis_cadastro (
+                                    aluno_id, data_nascimento, ano_escolar, materias,
+                                    atividades, area_interesse, profissao_desejada, objetivo
+                                )
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                                ON CONFLICT(aluno_id) DO UPDATE SET
+                                    data_nascimento = excluded.data_nascimento,
+                                    ano_escolar = excluded.ano_escolar,
+                                    materias = excluded.materias,
+                                    atividades = excluded.atividades,
+                                    area_interesse = excluded.area_interesse,
+                                    profissao_desejada = excluded.profissao_desejada,
+                                    objetivo = excluded.objetivo
+                                `,
+                                [
+                                    alunoId,
+                                    dataNascimento,
+                                    anoEscolar,
+                                    JSON.stringify(materias),
+                                    JSON.stringify(atividades),
+                                    areaInteresse,
+                                    profissao,
+                                    objetivo
+                                ],
+                                erroPerfil => {
+                                    if (erroPerfil) {
+                                        return falhar(
+                                            500,
+                                            "Não foi possível corrigir os dados do perfil.",
+                                            erroPerfil
+                                        );
+                                    }
+                                    db.run("COMMIT", erroCommit => {
+                                        if (erroCommit) {
+                                            return falhar(
+                                                500,
+                                                "Não foi possível corrigir os dados do perfil.",
+                                                erroCommit
+                                            );
+                                        }
+                                        return res.json({
+                                            sucesso: true,
+                                            aluno: {
+                                                id: alunoId,
+                                                nome,
+                                                email,
+                                                data_nascimento: dataNascimento,
+                                                ano_escolar: anoEscolar,
+                                                materias,
+                                                atividades,
+                                                area_interesse: areaInteresse,
+                                                profissao_desejada: profissao,
+                                                objetivo
+                                            }
+                                        });
+                                    });
+                                }
+                            );
+                        }
+                    );
+                }
+            );
+        });
+    }
+);
+
 // ============================================================
 // ÚLTIMOS RESULTADOS
 // ============================================================
@@ -6514,7 +7188,27 @@ app.post(
 
             function limitarTexto(valor, limite) {
 
-                const texto = String(valor || "");
+                const texto = String(valor || "")
+                    .replace(
+                        /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
+                        "[e-mail removido]"
+                    )
+                    .replace(
+                        /(?:\+?55\s*)?(?:\(?\d{2}\)?[\s.-]*)?(?:9\d{4}|[2-8]\d{3})[\s.-]?\d{4}\b/g,
+                        "[telefone removido]"
+                    )
+                    .replace(
+                        /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g,
+                        "[documento removido]"
+                    )
+                    .replace(
+                        /\b\d{4}-\d{2}-\d{2}\b|\b\d{2}\/\d{2}\/\d{4}\b/g,
+                        "[data removida]"
+                    )
+                    .replace(
+                        /https?:\/\/\S+|www\.\S+/gi,
+                        "[link removido]"
+                    );
 
                 if (texto.length <= limite) {
                     return texto;
@@ -6679,8 +7373,21 @@ app.post(
                         100
                     ),
 
-                pontuacoes:
-                    testeVocacional?.pontuacoes || {}
+                pontuacoes: Object.fromEntries(
+                    ["R", "I", "A", "S", "E", "C"]
+                        .filter(
+                            codigo =>
+                                Number.isFinite(
+                                    Number(testeVocacional?.pontuacoes?.[codigo])
+                                )
+                        )
+                        .map(
+                            codigo => [
+                                codigo,
+                                Number(testeVocacional.pontuacoes[codigo])
+                            ]
+                        )
+                )
 
             };
 
@@ -6768,7 +7475,7 @@ app.post(
             const mensagemUsuario =
                 limitarTexto(
                     mensagem,
-                    3000
+                    2000
                 );
 
 
@@ -6932,7 +7639,7 @@ Responda diretamente ao estudante.
                 await openai.responses.create({
 
                     model:
-                        "gpt-5.6-luna",
+                        "openai/gpt-5.6-luna",
 
                     instructions:
                         instrucoes,
@@ -7024,9 +7731,7 @@ Responda diretamente ao estudante.
             return res.status(500).json({
                 sucesso: false,
                 erro:
-                    "Não foi possível conversar com a inteligência artificial.",
-                detalhes:
-                    erro?.message || "Erro desconhecido."
+                    "Não foi possível conversar com a inteligência artificial."
             });
 
         }
@@ -7253,6 +7958,26 @@ app.use((erro, req, res, next) => {
 // SERVIDOR
 // ============================================================
 
-app.listen(PORT, () => {
-    console.log(`Servidor rodando em http://localhost:${PORT}`);
-});
+databaseReady
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(
+                `Servidor rodando com ${DATABASE_PROVIDER} em http://localhost:${PORT}`
+            );
+        });
+    })
+    .catch(erro => {
+        console.error(
+            "Não foi possível inicializar o banco de dados:",
+            erro.code || erro.message
+        );
+        db.close(closeError => {
+            if (closeError) {
+                console.error(
+                    "Erro encerrando a conexão do banco:",
+                    closeError.code || closeError.message
+                );
+            }
+            process.exitCode = 1;
+        });
+    });

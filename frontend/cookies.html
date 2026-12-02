@@ -4,28 +4,30 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
-    <title>Política de Cookies | Meu Futuro</title>
+    <title>Cookies e armazenamento | Meu Futuro</title>
     <link rel="stylesheet" href="/css/auth.css">
-    <style>
-        .legal-content { max-width: 900px; margin: 3rem auto; padding: 2rem; background: #fff; border-radius: 1rem; line-height: 1.7; }
-        .legal-content h1, .legal-content h2 { margin: 1.25rem 0 0.5rem; }
-        .legal-content p, .legal-content li { margin-bottom: 0.75rem; }
-    </style>
 </head>
 <body>
 <main class="legal-content" id="main-content">
-    <h1>Política de Cookies e Armazenamento</h1>
-    <p>Versão 1.0 — atualizada em 27 de novembro de 2026.</p>
-    <p>O Meu Futuro usa armazenamento estritamente necessário para autenticar sua sessão e lembrar sua escolha de privacidade. A sessão de autenticação é mantida em cookie HttpOnly, protegido e não acessível pelo JavaScript da página.</p>
+    <p class="legal-draft"><strong>Documento provisório:</strong> o responsável, o contato de privacidade e a revisão jurídica precisam ser definidos antes da publicação em produção.</p>
+    <h1>Cookies e armazenamento no navegador</h1>
+    <p>Esta página descreve os cookies e o armazenamento local usados pelo Meu Futuro. Você pode alterar as categorias opcionais no botão “Preferências de privacidade” ao final desta página.</p>
 
-    <h2>Analytics opcional</h2>
-    <p>O Google Analytics 4 só será carregado se estiver configurado e você escolher analytics nas preferências. A opção padrão é desligada; você pode recusar, personalizar ou alterar sua escolha a qualquer momento em “Preferências de cookies”.</p>
+    <h2>Cookie necessário de autenticação</h2>
+    <p>O cookie <code>meu_futuro_session</code> mantém a sessão de login. É HttpOnly, SameSite=Lax, tem duração de até sete dias e recebe o atributo Secure em produção. Ele não é acessível pelo JavaScript da página. É necessário para as rotas privadas e não pode ser desativado pelo painel sem encerrar o funcionamento do login.</p>
 
-    <h2>Preferências</h2>
-    <p>A escolha de consentimento fica salva no armazenamento local do navegador para que o site respeite sua decisão. Esse registro é funcional e não é enviado ao Google Analytics.</p>
+    <h2>Dados funcionais no navegador</h2>
+    <p>Metas, planejamento, simulações de custos, cidade e favoritos de moradia, favoritos de bolsas e profissões, resultados recentes de questionários e rascunhos do currículo podem ser salvos no armazenamento local deste navegador, identificados por conta. O modelo e o tema do currículo usam armazenamento de sessão enquanto a categoria de preferências está desligada; ao autorizá-la, esses dois ajustes podem ser mantidos no armazenamento local entre sessões.</p>
+    <p>Esse armazenamento não é um cookie de terceiro e não sincroniza automaticamente entre dispositivos. O currículo também pode ser enviado e salvo no servidor quando você usa a função de persistência. Em dispositivos compartilhados, encerre a sessão e remova dados locais pela configuração do navegador; a remoção pode apagar rascunhos que ainda não foram salvos no servidor.</p>
 
-    <h2>Como alterar sua escolha</h2>
-    <p>Use o botão “Preferências de cookies” no rodapé desta página ou em qualquer página do site. Bloquear armazenamento essencial nas configurações do navegador pode impedir login e recursos básicos.</p>
+    <h2>Análise opcional</h2>
+    <p>O Google Analytics 4 só é carregado se a configuração estiver presente no servidor e você autorizar a categoria “Análise”. Sem autorização válida, o script de analytics não é incluído. Não há integração de marketing ativa.</p>
+
+    <h2>Registro da escolha</h2>
+    <p>A escolha das categorias é salva no armazenamento local do navegador, com versão e data da escolha, para que o site possa respeitá-la. Esse registro é local, pode ser apagado pelo usuário e não é enviado ao servidor nem ao Google Analytics. A atualização da versão do painel pode solicitar uma nova escolha.</p>
+
+    <h2>Alterar ou retirar consentimento</h2>
+    <p>Abra “Preferências de privacidade” abaixo para aceitar, rejeitar ou personalizar as categorias opcionais. A opção “Rejeitar opcionais” continua disponível após a primeira escolha e desativa analytics e preferências persistentes; não apaga outros dados da conta ou dados locais dos recursos.</p>
 </main>
 <script src="/js/privacy-consent.js" defer></script>
 </body>
