@@ -25,7 +25,7 @@
     </ul>
 
     <h2>Onde os dados ficam</h2>
-    <p>Na configuração atual, os dados de conta do backend são armazenados em SQLite no arquivo indicado por <code>DATABASE_PATH</code>. PostgreSQL/Neon não está integrado às rotas atuais. Dados locais do navegador permanecem no perfil do navegador em que foram criados.</p>
+    <p>Os dados de conta do backend são armazenados no banco selecionado pela configuração do servidor: SQLite no arquivo indicado por <code>DATABASE_PATH</code> ou PostgreSQL quando <code>DATABASE_PROVIDER=postgres</code> e <code>DATABASE_URL</code> estão configurados. A URL do banco, por si só, não seleciona PostgreSQL. Dados locais do navegador permanecem no perfil do navegador em que foram criados.</p>
     <p>A autenticação usa o cookie <code>meu_futuro_session</code>, marcado como HttpOnly e SameSite=Lax, com validade de até sete dias e atributo Secure em produção. O JavaScript da página não lê esse cookie.</p>
 
     <h2>Inteligência artificial e serviços externos</h2>

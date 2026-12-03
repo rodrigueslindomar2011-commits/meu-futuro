@@ -97,12 +97,12 @@ async function login() {
 
     }
 
-    const loginForm = document.getElementById("loginForm");
-    if (loginForm) {
-        loginForm.addEventListener("submit", event => {
-            event.preventDefault();
-            login();
-        });
-    }
+}
 
+const loginForm = document.getElementById("loginForm");
+if (loginForm) {
+    loginForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        await login();
+    });
 }

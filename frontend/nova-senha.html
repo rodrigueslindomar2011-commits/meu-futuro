@@ -81,9 +81,9 @@
                 <input
                     type="password"
                     id="novaSenha"
-                    placeholder="Digite sua nova senha"
+                    placeholder="Crie uma senha com pelo menos 8 caracteres"
                     autocomplete="new-password"
-                    minlength="12"
+                    minlength="8"
                     maxlength="72"
                 >
 
@@ -105,7 +105,7 @@
                     id="confirmarSenha"
                     placeholder="Digite a senha novamente"
                     autocomplete="new-password"
-                    minlength="12"
+                    minlength="8"
                     maxlength="72"
                 >
 
@@ -241,12 +241,22 @@
             // VALIDAR NOVA SENHA
             // -----------------------------------------
 
-            const senhaBytes =
-                new TextEncoder().encode(novaSenha).length;
+            const senhaCaracteres =
+                Array.from(novaSenha).length;
 
-            if (senhaBytes < 12 || senhaBytes > 72) {
+            if (senhaCaracteres < 8) {
                 mostrarMensagem(
-                    "A senha deve ter entre 12 e 72 bytes."
+                    "Sua senha precisa ter pelo menos 8 caracteres. Tente criar uma senha um pouco maior."
+                );
+                document
+                    .getElementById("novaSenha")
+                    .focus();
+                return;
+            }
+
+            if (new TextEncoder().encode(novaSenha).length > 72) {
+                mostrarMensagem(
+                    "Essa senha é longa demais. Escolha uma senha mais curta."
                 );
                 document
                     .getElementById("novaSenha")

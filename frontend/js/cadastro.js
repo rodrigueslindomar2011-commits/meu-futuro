@@ -84,6 +84,10 @@ function validarEtapa1() {
         .getElementById("senha")
         .value;
 
+    const confirmarSenha = document
+        .getElementById("confirmarSenha")
+        .value;
+
     const ano = document
         .getElementById("anoEscolar")
         .value;
@@ -99,15 +103,32 @@ function validarEtapa1() {
     }
 
 
-    const senhaBytes =
-        new TextEncoder().encode(senha).length;
+    const senhaCaracteres =
+        Array.from(senha).length;
 
-    if (senhaBytes < 12 || senhaBytes > 72) {
+    if (senhaCaracteres < 8) {
 
         alert(
-            "A senha deve ter entre 12 e 72 bytes."
+            "Sua senha precisa ter pelo menos 8 caracteres. Tente criar uma senha um pouco maior."
         );
 
+        return false;
+    }
+
+    if (new TextEncoder().encode(senha).length > 72) {
+        alert("Essa senha é longa demais. Escolha uma senha mais curta.");
+        return false;
+    }
+
+    if (!confirmarSenha) {
+        alert("Digite sua senha novamente para confirmar.");
+        document.getElementById("confirmarSenha").focus();
+        return false;
+    }
+
+    if (senha !== confirmarSenha) {
+        alert("As senhas não conferem. Confira os dois campos.");
+        document.getElementById("confirmarSenha").focus();
         return false;
     }
 
@@ -185,7 +206,11 @@ function validarEtapa2() {
 
 async function finalizarCadastro() {
 
-    // Confirma novamente a etapa 2
+    if (!validarEtapa1()) {
+        nextStep(1);
+        return;
+    }
+
     if (!validarEtapa2()) {
         nextStep(2);
         return;
@@ -247,6 +272,9 @@ async function finalizarCadastro() {
         email: email,
 
         senha: senha,
+
+        confirmarSenha:
+            document.getElementById("confirmarSenha").value,
 
         anoEscolar: anoEscolar,
 

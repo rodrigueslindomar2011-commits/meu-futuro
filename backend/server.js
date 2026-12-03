@@ -2072,13 +2072,20 @@ app.post("/api/alterar-senha", async (req, res) => {
         });
     }
 
-    const senhaBytes =
-        Buffer.byteLength(novaSenha, "utf8");
+    const senhaCaracteres =
+        Array.from(novaSenha).length;
 
-    if (senhaBytes < 12 || senhaBytes > 72) {
+    if (senhaCaracteres < 8) {
         return res.status(400).json({
             sucesso: false,
-            erro: "A senha deve ter entre 12 e 72 bytes."
+            erro: "Sua senha precisa ter pelo menos 8 caracteres. Tente criar uma senha um pouco maior."
+        });
+    }
+
+    if (Buffer.byteLength(novaSenha, "utf8") > 72) {
+        return res.status(400).json({
+            sucesso: false,
+            erro: "Essa senha é longa demais. Escolha uma senha mais curta."
         });
     }
 
@@ -2291,6 +2298,7 @@ app.post("/api/cadastro", async (req, res) => {
         .toLowerCase();
 
     const senha = String(req.body.senha || "");
+    const confirmarSenha = String(req.body.confirmarSenha || "");
     const dataNascimento = String(req.body.dataNascimento || "");
     const anoEscolar = String(req.body.anoEscolar || "");
     const areaInteresse = String(req.body.areaInteresse || "");
@@ -2332,16 +2340,24 @@ app.post("/api/cadastro", async (req, res) => {
 
     }
 
-    if (
-        Buffer.byteLength(senha, "utf8") < 12 ||
-        Buffer.byteLength(senha, "utf8") > 72
-    ) {
-
+    if (Array.from(senha).length < 8) {
         return res.status(400).json({
             erro:
-                "A senha deve ter entre 12 e 72 bytes."
+                "Sua senha precisa ter pelo menos 8 caracteres. Tente criar uma senha um pouco maior."
         });
+    }
 
+    if (Buffer.byteLength(senha, "utf8") > 72) {
+        return res.status(400).json({
+            erro:
+                "Essa senha é longa demais. Escolha uma senha mais curta."
+        });
+    }
+
+    if (senha !== confirmarSenha) {
+        return res.status(400).json({
+            erro: "As senhas não conferem. Confira os dois campos."
+        });
     }
 
     if (!aceitouTermos || !reconheceuPrivacidade) {

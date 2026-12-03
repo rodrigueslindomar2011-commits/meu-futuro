@@ -117,9 +117,26 @@
                         <input
                             type="password"
                             id="senha"
-                            placeholder="Crie uma senha"
+                            placeholder="Crie uma senha com pelo menos 8 caracteres"
                             autocomplete="new-password"
-                            minlength="12"
+                            minlength="8"
+                            maxlength="72"
+                            required>
+
+                    </div>
+
+                    <div class="input-group">
+
+                        <label for="confirmarSenha">
+                            Confirme sua senha
+                        </label>
+
+                        <input
+                            type="password"
+                            id="confirmarSenha"
+                            placeholder="Digite a senha novamente"
+                            autocomplete="new-password"
+                            minlength="8"
                             maxlength="72"
                             required>
 

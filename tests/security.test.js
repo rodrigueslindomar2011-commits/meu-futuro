@@ -7,6 +7,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
 const test = require("node:test");
+const bcrypt = require("bcryptjs");
+const { createDatabase } = require("../backend/database");
 
 async function findAvailablePort() {
     const server = net.createServer();
@@ -122,6 +124,16 @@ test("rejeita token inválido de redefinição de senha", async () => {
         });
 
         assert.equal(response.status, 400);
+
+        const unknownEmailLogin = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                email: "inexistente@example.test",
+                senha: "SenhaSegura123!"
+            })
+        });
+        assert.equal(unknownEmailLogin.status, 401);
     } finally {
         child.kill();
         await once(child, "exit");
@@ -145,6 +157,7 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
             "cookies.html",
             "perfil.html",
             "aluno/perfil.html",
+            "aluno/dashboard.html",
             "dashboard.html",
             "questionarios.html",
             "resultados.html",
@@ -212,6 +225,7 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
                 nome: "Estudante de teste",
                 email: "sem-aceite@example.test",
                 senha: "SenhaSegura123!",
+                confirmarSenha: "SenhaSegura123!",
                 dataNascimento: "2008-03-14",
                 anoEscolar: "2EM",
                 materias: ["matematica"],
@@ -229,6 +243,7 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
                 nome: "Cadastro incompleto",
                 email: "perfil-incompleto@example.test",
                 senha: "SenhaSegura123!",
+                confirmarSenha: "SenhaSegura123!",
                 aceitouTermos: true,
                 reconheceuPrivacidade: true
             })
@@ -242,6 +257,7 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
                 nome: "Estudante de teste",
                 email: "data-invalida@example.test",
                 senha: "SenhaSegura123!",
+                confirmarSenha: "SenhaSegura123!",
                 dataNascimento: "2024-02-31",
                 anoEscolar: "2EM",
                 materias: ["matematica"],
@@ -261,6 +277,7 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
                 nome: "Estudante de teste",
                 email: accountEmail,
                 senha: "SenhaSegura123!",
+                confirmarSenha: "SenhaSegura123!",
                 dataNascimento: "2008-03-14",
                 anoEscolar: "2EM",
                 materias: ["matematica", "historia"],
@@ -283,6 +300,7 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
                 nome: "Estudante duplicado",
                 email: accountEmail,
                 senha: "OutraSenhaSegura123!",
+                confirmarSenha: "OutraSenhaSegura123!",
                 dataNascimento: "2008-03-14",
                 anoEscolar: "2EM",
                 materias: ["matematica"],
@@ -308,6 +326,9 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
         const setCookie = login.headers.get("set-cookie");
         assert.match(setCookie, /HttpOnly/i);
         assert.match(setCookie, /SameSite=Lax/i);
+        assert.match(setCookie, /Path=\//i);
+        assert.match(setCookie, /Max-Age=604800/i);
+        assert.doesNotMatch(setCookie, /;\s*Secure(?:;|$)/i);
         const cookie = setCookie.split(";")[0];
 
         const invalidLogin = await fetch(`${baseUrl}/api/login`, {
@@ -347,6 +368,12 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
         assert.equal(profile.status, 200);
         const profileBody = await profile.json();
         assert.equal(profileBody.aluno.area_interesse, "tecnologia");
+
+        const otherOwnProfile = await fetch(
+            `${baseUrl}/api/perfil/${account.aluno.id + 1}`,
+            { headers: { Cookie: cookie } }
+        );
+        assert.equal(otherOwnProfile.status, 403);
 
         const invalidCorrection = await fetch(`${baseUrl}/api/perfil`, {
             method: "PUT",
@@ -610,6 +637,160 @@ test("sessão, autorização, consentimento e redefinição segura", async () =>
         });
         assert.equal(deletedAccountLogin.status, 401);
     } finally {
+        child.kill();
+        await once(child, "exit");
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("cadastro aceita senhas a partir de oito caracteres e mantém contas antigas", async () => {
+    const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), "meu-futuro-password-policy-")
+    );
+    const port = await findAvailablePort();
+    const { child, baseUrl } = await startServer(directory, port);
+    let database;
+    const emailForTest = prefix =>
+        `${prefix}-${crypto.randomBytes(6).toString("hex")}@example.test`;
+
+    const signup = (email, senha, confirmarSenha = senha) =>
+        fetch(`${baseUrl}/api/cadastro`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                nome: "Estudante sintético",
+                dataNascimento: "2008-03-14",
+                email,
+                senha,
+                confirmarSenha,
+                anoEscolar: "2EM",
+                materias: ["matematica"],
+                atividades: ["programar"],
+                aceitouTermos: true,
+                reconheceuPrivacidade: true
+            })
+        });
+
+    try {
+        const shortPassword = await signup(
+            emailForTest("senha-curta"),
+            "1234567"
+        );
+        assert.equal(shortPassword.status, 400);
+        assert.equal(
+            (await shortPassword.json()).erro,
+            "Sua senha precisa ter pelo menos 8 caracteres. Tente criar uma senha um pouco maior."
+        );
+
+        const mismatch = await signup(
+            emailForTest("senha-divergente"),
+            "senha123",
+            "senha321"
+        );
+        assert.equal(mismatch.status, 400);
+        assert.equal(
+            (await mismatch.json()).erro,
+            "As senhas não conferem. Confira os dois campos."
+        );
+
+        const exactEmail = emailForTest("senha-oito");
+        const exactLength = await signup(exactEmail, "senha123");
+        assert.equal(exactLength.status, 201);
+        const exactAccount = await exactLength.json();
+
+        const longer = await signup(
+            emailForTest("senha-longa"),
+            "senha-mais-longa"
+        );
+        assert.equal(longer.status, 201);
+
+        database = createDatabase({
+            provider: process.env.TEST_DATABASE_PROVIDER || "sqlite",
+            databasePath: path.join(directory, "test.sqlite"),
+            databaseUrl: process.env.TEST_DATABASE_URL
+        });
+        const stored = await database.getAsync(
+            "SELECT senha FROM alunos WHERE email = ?",
+            [exactEmail]
+        );
+        assert.notEqual(stored.senha, "senha123");
+        assert.match(stored.senha, /^\$2[aby]\$12\$/);
+        assert.equal(await bcrypt.compare("senha123", stored.senha), true);
+
+        const legacyPassword = "antiga7";
+        const legacyHash = await bcrypt.hash(legacyPassword, 12);
+        await database.runAsync(
+            "UPDATE alunos SET senha = ? WHERE email = ?",
+            [legacyHash, exactEmail]
+        );
+        await database.waitForIdle();
+
+        const legacyLogin = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                email: exactEmail,
+                senha: legacyPassword
+            })
+        });
+        assert.equal(legacyLogin.status, 200);
+
+        const resetToken = crypto.randomBytes(32).toString("hex");
+        const resetTokenHash = crypto.createHash("sha256")
+            .update(resetToken)
+            .digest("hex");
+        await database.runAsync(
+            `
+            INSERT INTO tokens_redefinicao_senha
+                (aluno_id, token_hash, expires_at)
+            VALUES (?, ?, datetime('now', '+30 minutes'))
+            `,
+            [exactAccount.aluno.id, resetTokenHash]
+        );
+        await database.waitForIdle();
+
+        const resetPassword = await fetch(`${baseUrl}/api/alterar-senha`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                token: resetToken,
+                novaSenha: "nova1234"
+            })
+        });
+        assert.equal(resetPassword.status, 200);
+
+        const resetStored = await database.getAsync(
+            "SELECT senha FROM alunos WHERE email = ?",
+            [exactEmail]
+        );
+        assert.notEqual(resetStored.senha, "nova1234");
+        assert.equal(await bcrypt.compare("nova1234", resetStored.senha), true);
+
+        const loginAfterReset = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                email: exactEmail,
+                senha: "nova1234"
+            })
+        });
+        assert.equal(loginAfterReset.status, 200);
+
+        const wrongPassword = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                email: exactEmail,
+                senha: "incorreta"
+            })
+        });
+        assert.equal(wrongPassword.status, 401);
+    } finally {
+        if (database) {
+            await new Promise((resolve, reject) => {
+                database.close(error => error ? reject(error) : resolve());
+            });
+        }
         child.kill();
         await once(child, "exit");
         fs.rmSync(directory, { recursive: true, force: true });
