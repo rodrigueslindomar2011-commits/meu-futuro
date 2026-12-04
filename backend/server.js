@@ -14,7 +14,7 @@ const jwt = require("jsonwebtoken");
 
 require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const OpenAI = require("openai");
-const nodemailer = require("nodemailer");
+const { createBrevoMailer } = require("./email");
 const { rateLimit } = require("express-rate-limit");
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -67,28 +67,7 @@ function isValidProductionBaseUrl(value) {
     }
 }
 
-const SMTP_PORT = Number(process.env.SMTP_PORT);
-const SMTP_CONFIGURED = Boolean(
-    process.env.SMTP_HOST &&
-    Number.isInteger(SMTP_PORT) &&
-    SMTP_PORT > 0 &&
-    SMTP_PORT <= 65535 &&
-    process.env.SMTP_USER &&
-    process.env.SMTP_PASSWORD &&
-    process.env.SMTP_FROM
-);
-
-const EMAIL_TRANSPORT = SMTP_CONFIGURED
-    ? nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port: SMTP_PORT,
-        secure: process.env.SMTP_SECURE === "true",
-        auth: {
-            user: process.env.SMTP_USER,
-            pass: process.env.SMTP_PASSWORD
-        }
-    })
-    : null;
+const BREVO_MAILER = createBrevoMailer();
 
 if (!JWT_SECRET_CONFIGURED) {
     console.error(
@@ -127,9 +106,9 @@ if (IS_PRODUCTION) {
     }
 }
 
-if (IS_PRODUCTION && !EMAIL_TRANSPORT) {
+if (IS_PRODUCTION && !BREVO_MAILER.configured) {
     console.warn(
-        "SMTP não configurado. A recuperação de senha por e-mail permanecerá indisponível."
+        "Brevo não configurada. A recuperação de senha por e-mail permanecerá indisponível."
     );
 }
 
@@ -1906,22 +1885,9 @@ app.post("/api/recuperar-senha", async (req, res) => {
         });
     }
 
-    if (!EMAIL_TRANSPORT || !process.env.PUBLIC_BASE_URL) {
+   if (!BREVO_MAILER.configured || !process.env.PUBLIC_BASE_URL) {
         console.error(
             "Recuperação de senha indisponível: SMTP ou PUBLIC_BASE_URL não configurado."
-        );
-        return res.status(503).json({
-            sucesso: false,
-            erro: "A recuperação de senha está temporariamente indisponível."
-        });
-    }
-
-    try {
-        await EMAIL_TRANSPORT.verify();
-    } catch (erro) {
-        console.error(
-            "SMTP indisponível para recuperação de senha:",
-            erro.message
         );
         return res.status(503).json({
             sucesso: false,
@@ -2003,19 +1969,18 @@ app.post("/api/recuperar-senha", async (req, res) => {
                                 );
                                 link.hash = `token=${token}`;
 
-                                await EMAIL_TRANSPORT.sendMail({
-                                    from: process.env.SMTP_FROM,
-                                    to: aluno.email,
-                                    subject: "Redefinição da senha do Meu Futuro",
-                                    text:
-                                        "Recebemos um pedido para redefinir a senha da sua conta. " +
-                                        `Use este link em até 30 minutos: ${link.toString()}\n\n` +
-                                        "Se você não pediu essa alteração, ignore esta mensagem.",
-                                    html:
-                                        "<p>Recebemos um pedido para redefinir a senha da sua conta.</p>" +
-                                        `<p><a href="${link.toString()}">Criar nova senha</a></p>` +
-                                        "<p>O link expira em 30 minutos. Se você não pediu essa alteração, ignore esta mensagem.</p>"
-                                });
+                               await BREVO_MAILER.send({
+    to: aluno.email,
+    subject: "Redefinição da senha do Meu Futuro",
+    text:
+        "Recebemos um pedido para redefinir a senha da sua conta. " +
+        `Use este link em até 30 minutos: ${link.toString()}\n\n` +
+        "Se você não pediu essa alteração, ignore esta mensagem.",
+    html:
+        "<p>Recebemos um pedido para redefinir a senha da sua conta.</p>" +
+        `<p><a href="${link.toString()}">Criar nova senha</a></p>` +
+        "<p>O link expira em 30 minutos. Se você não pediu essa alteração, ignore esta mensagem.</p>"
+});
 
                                 return res.status(202).json({
                                     sucesso: true,
