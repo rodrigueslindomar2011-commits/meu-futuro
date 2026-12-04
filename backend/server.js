@@ -12,7 +12,7 @@ const { createDatabase } = require("./database");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
-require("dotenv").config();
+require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const OpenAI = require("openai");
 const nodemailer = require("nodemailer");
 const { rateLimit } = require("express-rate-limit");
